@@ -1,16 +1,30 @@
+# Node and Vite
 node_modules/
 dist/
-src-tauri/target/
+
+# Tauri and Cargo
+**/target/
+*.rs.bk
+*.pdb
+rustc-ice-*.txt
+**/mutants.out*/
+
+# Python
 __pycache__/
 *.py[cod]
+
+# CV files and local data
+*.cv
+*.cvai
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
 *.sqlite3-*
-*.cv
-*.cvai
 *.zip
 *.bak
+
+# Local configuration and logs
 .env*
+*.log
