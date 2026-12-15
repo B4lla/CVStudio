@@ -2,6 +2,9 @@ export type UiLanguage='es'|'en';
 export const parseUiLanguage=(raw:unknown):UiLanguage=>raw==='en'?'en':'es';
 /** Unknown messages retain their source text until a translation is added. */
 export const english:Record<string,string>={
+ 'Solo en Visual y Europass':'Visual and Europass only',
+ 'Solo en ATS':'ATS only',
+ 'No aparece en los PDF: revisa contenido, visibilidad o permisos.':'Not in the PDFs: check content, visibility or permissions.',
  'Para crear un CV vacío, guárdalo y activa la edición. Reinicia Codex tras actualizar la aplicación y comprueba que tools/list incluye cv_create.':'To build an empty CV, save it and enable editing. Restart Codex after updating the app and check that tools/list includes cv_create.',
  'Modo MCP':'MCP mode','Solo lectura':'Read only','Edición directa':'Direct editing',
  'No se pudo consultar la conexión de edición.':'Could not check the editing connection.',

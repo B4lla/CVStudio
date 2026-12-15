@@ -222,3 +222,17 @@ test('long credential URLs do not stop any CV layout and retain the complete lin
   if(variant==='ats')assert.ok(auditText(p,items.map(i=>i.text).join('\n')).passed);
  }
 });
+
+test('Europass retains projects and certifications when they are the only sections, with one XML record per entry',()=>{
+ const cv=newCv();cv.personal.fullName='Ana Ruiz';
+ for(const [kind,titles] of [['project',['ProjectAlpha','ProjectBeta']],['certification',['CertificateAlpha','CertificateBeta']]]){
+  const s=newSection(kind,cv.sections.length);s.entries=titles.map((title,i)=>{const e=newEntry(kind,i);e.fields={title,dates:{start:{year:2025},current:kind==='project'},url:'https://example.test/'+title};return e;});cv.sections.push(s);
+ }
+ const hidden=newEntry('project',2);hidden.visibility.enabled=false;hidden.fields={title:'HiddenProject'};cv.sections[0].entries.push(hidden);
+ const xml=buildEuropassXml(cv,'europass').xml;
+ assert.ok(xml.includes('<SectionsOrder><Section><Title>personal-information</Title></Section></SectionsOrder>'));
+ assert.equal((xml.match(/<Others>/g)||[]).length,4);
+ assert.equal((xml.match(/<Other>/g)||[]).length,4);
+ for(const title of ['ProjectAlpha','ProjectBeta','CertificateAlpha','CertificateBeta'])assert.ok(xml.includes('<Title>'+title+'</Title>'));
+ assert.ok(xml.includes('Actualidad'));assert.ok(!xml.includes('HiddenProject'));
+});

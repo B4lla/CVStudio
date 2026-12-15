@@ -60,6 +60,9 @@ jobs:
       - name: Test CV projections and all layouts
         run: npm run test:core
 
+      - name: Test generated PDF content with real fonts
+        run: node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/section-pdf.test.mjs
+
       - name: Build Tauri NSIS installer
         run: npm run build:windows -- --target x86_64-pc-windows-msvc
 
