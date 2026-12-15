@@ -1,5 +1,6 @@
 //! Additive, revision-checked construction of the selected CV.
 use crate::validation;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
@@ -19,6 +20,9 @@ pub(super) struct Create {
     #[serde(default)]
     personal: Map<String, Value>,
     summary: Option<String>,
+    summary_visibility: Option<Value>,
+    personal_visibility: Option<Map<String, Value>>,
+    photo: Option<Photo>,
     #[serde(default)]
     links: Vec<Link>,
     #[serde(default)]
@@ -56,6 +60,14 @@ struct Fill {
     entry_id: String,
     kind: String,
     fields: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Photo {
+    data_url: String,
+    #[serde(default = "yes")]
+    visible: bool,
 }
 
 #[derive(Deserialize)]
@@ -115,10 +127,16 @@ pub(super) fn schema() -> Value {
     let fills: Vec<Value> = KINDS.iter().map(|&kind|object(json!({
         "entryId":{"type":"string","format":"uuid"},"kind":{"type":"string","const":kind},
         "fields":fields_schema(kind)}),&["entryId","kind","fields"])).collect();
+    let personal_vis: Map<String, Value> = PERSONAL[1..].iter().map(|&k|(k.to_owned(),visibility())).collect();
     object(json!({
         "revision":{"type":"integer","minimum":1},
         "personal":object(Value::Object(personal),&[]),
         "summary":string(12000),
+        "summaryVisibility":visibility(),
+        "personalVisibility":object(Value::Object(personal_vis),&[]),
+        "photo":object(json!({"dataUrl":{"type":"string","maxLength":4000000,
+            "description":"User-provided, already normalized JPEG or PNG data URL, maximum 1600 pixels per side. No file paths or URLs."},
+            "visible":{"type":"boolean"}}),&["dataUrl"]),
         "links":array(object(json!({"label":string(200),"url":string(12000),"visible":{"type":"boolean"},
             "visual":{"type":"boolean"},"ats":{"type":"boolean"}}),&["label","url"]),50),
         "sections":array(json!({"oneOf":sections}),100),
@@ -166,6 +184,43 @@ fn check_url(url: &str) -> bool {
         && !url.chars().any(|c|c.is_whitespace()||c.is_control())
 }
 
+// Same bounded header checks as src/core/image-header.ts; this is not a full decoder.
+fn valid_photo(data: &str) -> bool {
+    if data.len()>4_000_000 { return false; }
+    let (png, encoded) = if let Some(s)=data.strip_prefix("data:image/png;base64,") { (true,s) }
+        else if let Some(s)=data.strip_prefix("data:image/jpeg;base64,") { (false,s) }
+        else { return false; };
+    let Ok(bytes)=STANDARD.decode(encoded) else {return false;};
+    let bounds=|w:u32,h:u32| w>0 && h>0 && w<=1600 && h<=1600;
+    if png {
+        if bytes.len()<24 || &bytes[..16]!=b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" {return false;}
+        let w=u32::from_be_bytes([bytes[16],bytes[17],bytes[18],bytes[19]]);
+        let h=u32::from_be_bytes([bytes[20],bytes[21],bytes[22],bytes[23]]);
+        return bounds(w,h);
+    }
+    if !bytes.starts_with(&[0xff,0xd8]) {return false;}
+    let mut i=2;
+    while i+3<bytes.len() {
+        if bytes[i]!=0xff {break;}
+        i+=1;
+        while i<bytes.len() && bytes[i]==0xff {i+=1;}
+        if i>=bytes.len() {break;}
+        let marker=bytes[i]; i+=1;
+        if matches!(marker,0xd9|0xda) {break;}
+        if marker==1 || (0xd0..=0xd7).contains(&marker) {continue;}
+        if i+2>bytes.len() {break;}
+        let len=u16::from_be_bytes([bytes[i],bytes[i+1]]) as usize;
+        if len<2 || i+len>bytes.len() {break;}
+        if matches!(marker,0xc0|0xc1|0xc2|0xc3|0xc5|0xc6|0xc7|0xc9|0xca|0xcb|0xcd|0xce|0xcf) && len>=8 {
+            let h=u16::from_be_bytes([bytes[i+3],bytes[i+4]]) as u32;
+            let w=u16::from_be_bytes([bytes[i+5],bytes[i+6]]) as u32;
+            return bounds(w,h);
+        }
+        i+=len;
+    }
+    false
+}
+
 pub(super) fn apply(doc: &mut Value, input: Create) -> Result<Value, &'static str> {
     if input.sections.len()>100 || input.fill_entries.len()>100 || input.links.len()>50 || input.tags.len()>30 {
         return Err(INVALID);
@@ -176,6 +231,7 @@ pub(super) fn apply(doc: &mut Value, input: Create) -> Result<Value, &'static st
     let mut new_entries = Vec::new();
     let mut filled = 0usize;
     let mut tags = 0usize;
+    let personal_keys: Vec<String> = input.personal.iter().filter(|(_,v)|!blank(v)).map(|(k,_)|k.clone()).collect();
     let had_name = !blank(&doc["personal"]["fullName"]);
     for (key,value) in input.personal {
         if !PERSONAL.contains(&key.as_str()) && key!="nameParts" { return Err(INVALID); }
@@ -192,10 +248,27 @@ pub(super) fn apply(doc: &mut Value, input: Create) -> Result<Value, &'static st
             profile += 1;
         }
     }
+    if let Some(rules) = input.personal_visibility {
+        for (key,rule) in rules {
+            if !PERSONAL[1..].contains(&key.as_str()) || !personal_keys.contains(&key)
+                || doc["personal"]["fieldVisibility"].get(&key).is_some() {return Err(EXISTS);}
+            doc["personal"]["fieldVisibility"][&key]=rule;
+        }
+    }
+    if input.summary_visibility.is_some() && (input.summary.as_ref().is_none_or(|s|s.trim().is_empty())
+        || doc.get("summaryVisibility").is_some()) {return Err(EXISTS);}
     if let Some(summary) = input.summary {
         if !blank(&doc["summary"]) { return Err(EXISTS); }
         if !visible(&doc["summaryVisibility"]) { return Err("Cannot write a hidden summary"); }
         if !summary.trim().is_empty() { doc["summary"]=json!(summary); profile+=1; }
+    }
+    if let Some(rule)=input.summary_visibility {doc["summaryVisibility"]=rule;}
+    let mut photo_created=false;
+    if let Some(photo)=input.photo {
+        if doc.get("photo").is_some() {return Err(EXISTS);}
+        if !valid_photo(&photo.data_url) {return Err("Expected a bounded, normalized PNG or JPEG data URL");}
+        doc["photo"]=json!({"dataUrl":photo.data_url,"visible":photo.visible});
+        photo_created=true;
     }
     let links = doc["personal"]["links"].as_array_mut().ok_or(INVALID)?;
     for link in input.links {
@@ -262,9 +335,9 @@ pub(super) fn apply(doc: &mut Value, input: Create) -> Result<Value, &'static st
         if tag.trim().is_empty() {return Err(INVALID);}
         if !existing.iter().any(|t|t==&tag) {existing.push(json!(tag));tags+=1;}
     }
-    if profile+new_links.len()+new_sections.len()+new_entries.len()+filled+tags==0 {
+    if profile+new_links.len()+new_sections.len()+new_entries.len()+filled+tags==0 && !photo_created {
         return Err("No new content supplied");
     }
     Ok(json!({"profileFieldsCreated":profile,"linksCreated":new_links,"sectionsCreated":new_sections,
-        "entriesCreated":new_entries,"entryFieldsCreated":filled,"tagsCreated":tags}))
+        "entriesCreated":new_entries,"entryFieldsCreated":filled,"tagsCreated":tags,"photoCreated":photo_created}))
 }

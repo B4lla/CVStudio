@@ -42,12 +42,13 @@ struct Revision { revision: i64, document: Value, created_at: String }
 fn error(_:impl std::fmt::Display)->String {"Error de almacenamiento local".into()}
 fn validate_id(id:&str)->Result<(),String>{uuid::Uuid::parse_str(id).map(|_|()).map_err(|_|"Identificador inválido".into())}
 fn parse(raw:String)->Result<Value,String>{serde_json::from_str(&raw).map_err(error)}
-const MIGRATIONS: [&str; 5] = [
+const MIGRATIONS: [&str; 6] = [
     include_str!("../migrations/001.sql"),
     include_str!("../migrations/002.sql"),
     include_str!("../migrations/003.sql"),
     include_str!("../migrations/004.sql"),
     include_str!("../migrations/005.sql"),
+    include_str!("../migrations/006.sql"),
 ];
 fn init(conn:&mut Connection)->Result<(),String>{
  conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;").map_err(error)?;

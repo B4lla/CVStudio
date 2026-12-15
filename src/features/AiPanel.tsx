@@ -78,7 +78,7 @@ export function AiPanel({cv,dirty}:{cv:CvDocument;dirty:boolean}){
    <button disabled={saving} aria-pressed={mode==='edit'} onClick={()=>{if(mode==='edit')return;setChecking(true);setMode('edit');setNotice('');setError('');}}>{t('Edición directa')}</button>
   </div>}
   <p>{t(mode==='edit'?
-   'El asistente podrá crear secciones, entradas y datos personales, completar campos vacíos y guardar cambios de redacción en este CV. No podrá leer datos personales privados ni referencias. Cada operación guardada crea una revisión.':
+   'El asistente podrá crear secciones, entradas, datos personales y una fotografía, completar campos vacíos y guardar cambios de redacción en este CV. No podrá leer datos personales privados ni referencias. Cada operación guardada crea una revisión.':
    'Elige qué texto profesional compartir. Los datos de contacto, la foto y las referencias quedan fuera. Revisa si el texto libre incluye datos que prefieres reservar.')}</p>
   {active?<>
    <label className="field">{t('Cliente MCP')}<select value={client} onChange={event=>setClient(event.target.value==='json'?'json':'codex')}>

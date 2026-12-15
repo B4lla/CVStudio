@@ -11,7 +11,7 @@ import uuid
 
 
 TAURI = Path(__file__).resolve().parents[1] / "src-tauri"
-EXE = TAURI / "target/release/cv-studio.exe"
+EXE = Path(os.environ.get("CVSTUDIO_TEST_EXE", str(TAURI / "target/release/cv-studio.exe")))
 
 
 def request(method, params=None, request_id=1):
@@ -215,14 +215,18 @@ class McpStdioTests(unittest.TestCase):
                 {"fields": {"position": "Developer", "company": "Otra empresa"}}]},
             {"kind": "project", "entries": [{"fields": {"title": "CVStudio", "technologies": ["Rust"]}}]},
         ], fillEntries=[{"entryId": entry_id, "kind": "experience", "fields": {"location": "Madrid"}}],
-            links=[{"label": "Portfolio", "url": "https://example.test"}], tags=["developer"]))
+            links=[{"label": "Portfolio", "url": "https://example.test"}], tags=["developer"],
+            photo={"dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0yQAAAAASUVORK5CYII="},
+            personalVisibility={"city": {"enabled": True, "ats": False}}))
         self.assertNotIn("isError", created[1])
         payload = json.loads(created[1]["content"][0]["text"])
         self.assertEqual(payload["revision"], 3)
         self.assertEqual(len(payload["entriesCreated"]), 3)
         self.assertEqual(len(payload["sectionsCreated"]), 2)
+        self.assertTrue(payload["photoCreated"])
         for args in (
             {"personal": {"fullName": "Overwrite"}},
+            {"photo": {"dataUrl": "data:image/png;base64,AAAA"}},
             {"sections": [{"kind": "project", "entries": [{"fields": {"company": "Invalid"}}]}]},
             {"sections": [{"kind": "education", "entries": [{"fields": {"dates": {"start": {"year": 2023, "month": 2, "day": 29}, "current": True}}}]}]},
             {"fillEntries": [{"entryId": entry_id, "kind": "experience", "fields": {"company": "Overwrite"}}]},
@@ -235,6 +239,8 @@ class McpStdioTests(unittest.TestCase):
         body = json.loads(row[1])
         self.assertEqual(body["personal"]["fullName"], document["personal"]["fullName"])
         self.assertEqual(body["personal"]["city"], "Madrid")
+        self.assertFalse(body["personal"]["fieldVisibility"]["city"]["ats"])
+        self.assertTrue(body["photo"]["visible"])
         self.assertEqual(body["sections"][0]["entries"][0]["fields"]["company"], "Empresa")
         self.assertEqual(body["sections"][0]["entries"][0]["fields"]["location"], "Madrid")
         self.assertEqual(len(body["sections"]), 3)

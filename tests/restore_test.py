@@ -6,7 +6,7 @@ RUST=(ROOT/'src-tauri'/'src'/'backups.rs').read_text()
 TABLES=re.findall(r'\("(documents|revisions|drafts|export_records|profiles|trash_dates)","([a-z_,]+)"\)',RUST.split('fn managed_dir')[0])
 def schema(conn):
  return conn.execute("SELECT type,name,tbl_name,coalesce(sql,'') FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name").fetchall()
-def migrate(conn, version=5):
+def migrate(conn, version=6):
  current=conn.execute('PRAGMA user_version').fetchone()[0]
  for n in range(current+1,version+1):conn.executescript((M/f'{n:03}.sql').read_text())
 def open_db(path):
@@ -28,10 +28,15 @@ def replace(db,path,fail=False):
 class Restore(unittest.TestCase):
  def test_v1_v2_migrations_and_exact_schema(self):
   expected=sqlite3.connect(':memory:');migrate(expected)
-  for version in (1,2,3,4):
+  for version in (1,2,3,4,5):
    with self.subTest(version=version):
-    db=sqlite3.connect(':memory:');migrate(db,version);db.execute("INSERT INTO documents VALUES('id',1,'{}','now',0)");db.commit();migrate(db);self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],5);self.assertEqual(schema(db),schema(expected));self.assertEqual(db.execute('SELECT id FROM documents').fetchone()[0],'id');db.close()
+    db=sqlite3.connect(':memory:');migrate(db,version);db.execute("INSERT INTO documents VALUES('id',1,'{}','now',0)");db.commit();migrate(db);self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],6);self.assertEqual(schema(db),schema(expected));self.assertEqual(db.execute('SELECT id FROM documents').fetchone()[0],'id');db.close()
   expected.close()
+ def test_creation_upgrade_revokes_previous_text_only_grants(self):
+  db=sqlite3.connect(':memory:');migrate(db,5);populate(db,'old')
+  db.execute('INSERT INTO mcp_edit_grants VALUES(?,?,?)',('old','grant','a'*64));db.commit()
+  migrate(db);self.assertEqual(db.execute('SELECT count(*) FROM mcp_edit_grants').fetchone()[0],0)
+  self.assertEqual(db.execute('SELECT id FROM documents').fetchone()[0],'old');db.close()
  def test_snapshot_schema_and_transactional_restore(self):
   self.assertEqual(len(TABLES),6)
   with tempfile.TemporaryDirectory() as tmp:

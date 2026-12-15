@@ -9,7 +9,7 @@ use std::{
 
 const MAX_FILE: usize = 256 * 1024;
 const MAX_REQUEST: usize = 16 * 1024;
-const MAX_EDIT_REQUEST: usize = 256 * 1024;
+const MAX_EDIT_REQUEST: usize = 4_500_000;
 const PAGE_SIZE: usize = 10;
 const DEFAULT_CHARS: usize = 1200;
 const MAX_CHARS: usize = 2400;

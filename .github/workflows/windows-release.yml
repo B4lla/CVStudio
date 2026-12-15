@@ -60,6 +60,15 @@ jobs:
       - name: Build Tauri NSIS installer
         run: npm run build:windows -- --target x86_64-pc-windows-msvc
 
+      - name: Test MCP creation and revision protection
+        shell: pwsh
+        run: |
+          $env:CVSTUDIO_TEST_EXE = (Resolve-Path 'src-tauri/target/x86_64-pc-windows-msvc/release/cv-studio.exe').Path
+          python tests/mcp_stdio_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/restore_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Collect installer and checksum
         shell: pwsh
         run: |
