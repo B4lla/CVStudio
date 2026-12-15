@@ -52,7 +52,8 @@ export async function renderVariant(cv:CvDocument,format:PdfFormat,editable=true
   warnings.push(...candidate.warnings);
  }
  const fonts=await browserFonts(design??(variant==='visual'?'editorial':'noto'));
- const brandJpeg=design?new Uint8Array(await (await fetch(brandmarkUrl)).arrayBuffer()):undefined;
+ let brandJpeg:Uint8Array|undefined;
+ if(design){const response=await fetch(brandmarkUrl);if(!response.ok)throw new Error('Europass: no se pudo cargar el logotipo local. Reinstala CV Studio.');brandJpeg=new Uint8Array(await response.arrayBuffer());}
  const {bytes,layout}=generatePortablePdf(p,fonts,{attachments,photoJpeg,brandJpeg,design});warnings.push(...layout.warnings);if(bytes.length>25*1024*1024)throw new Error('PDF demasiado grande');
  const meta=await inspectPdf(bytes,layout),names=Object.keys(meta.attachments??{}),structure=await inspectStructure(bytes,names,variant);
  if(structure.activeFeatures.length||structure.signatureFields||structure.encrypted)throw new Error('Estructura PDF inesperada: contenido activo, firma o cifrado');
@@ -63,7 +64,8 @@ export async function renderVariant(cv:CvDocument,format:PdfFormat,editable=true
  if(!layoutMatchesProjection(p,layout,design))throw new Error('Exportación bloqueada: contenido de maquetación incompleto.');
  const expected=layout.pages.flatMap(pg=>pg.items.filter(item=>item.type==='text').map(item=>item.text)).join('\n');
  if(meta.pages!==layout.pages.length||meta.outOfBounds.length||meta.replacementCharacters||!structure.a4||!structure.fontCount||structure.missingEmbeddedFonts.length||structure.missingUnicodeMaps.length)throw new Error('Exportación bloqueada: la comprobación de páginas, fuentes, Unicode o límites del texto no ha pasado.');
- if(strictText(meta.text)!==strictText(expected)||strictText(meta.geometricText)!==strictText(expected))throw new Error('Exportación bloqueada: el texto extraído no coincide exactamente con la maquetación.');
+ if(strictText(meta.text)!==strictText(expected))throw new Error('Exportación bloqueada: el texto extraído del PDF no coincide con la maquetación.');
+ if(strictText(meta.geometricText)!==strictText(expected))throw new Error('Exportación bloqueada: el orden geométrico del PDF no coincide con la maquetación.');
  if(variant==='ats'&&(!audit?.passed||!geometryAudit?.passed||!structure.tagged))throw new Error('Exportación ATS bloqueada: texto o etiquetado semántico incorrecto.');
  warnings.push(...structure.warnings);if(meta.pages>10)warnings.push('El CV supera las diez páginas.');if(variant==='ats'&&bytes.length>2_500_000)warnings.push('El ATS supera 2,5 MB; algunas plataformas pueden rechazar su lectura.');
  const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('');return {variant:format,bytes,pages:meta.pages,text:meta.text,warnings,sha256,audit,geometryAudit,structure};
