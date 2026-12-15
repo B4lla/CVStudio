@@ -1,0 +1,65 @@
+import {createRequire} from 'node:module';
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {newCv,newSection,newEntry} from '../src/core/model.ts';
+import {project,expectedText,expectedRenderedContent,exportedVisibleDocument} from '../src/core/projection.ts';
+import {buildEuropassXml} from '../src/core/europass.ts';
+import {layoutMatchesProjection} from '../src/pdf/layout.ts';
+import {generatePortablePdf} from '../src/pdf/portable-pdf.ts';
+import {PortableFonts} from '../src/pdf/portable-font.ts';
+import {layoutVisual} from '../src/pdf/visual-layout.ts';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url),fontkit=require(process.env.CV_FONTKIT_PATH||'fontkit');
+const [out,regular,bold,photoPath,regularExt,boldExt,...displayPaths]=process.argv.slice(2);if(!out||!regular||!bold)throw new Error('Usage: node --experimental-strip-types tests/portable-fixtures.mjs OUT REGULAR BOLD [PHOTO_JPEG] [REGULAR_EXT BOLD_EXT] [DISPLAY...]');
+const fonts=[{weight:'regular',font:fontkit.create(readFileSync(regular))},{weight:'bold',font:fontkit.create(readFileSync(bold))}];if(regularExt&&boldExt)fonts.push({weight:'regular',font:fontkit.create(readFileSync(regularExt))},{weight:'bold',font:fontkit.create(readFileSync(boldExt))});
+const visualFonts=fonts.concat(displayPaths.map(path=>({weight:'bold',family:'display',font:fontkit.create(readFileSync(path))})));
+const jpeg=photoPath?new Uint8Array(readFileSync(photoPath)):undefined;
+mkdirSync(out,{recursive:true});const encoder=new TextEncoder();
+const section=(cv,kind,fields)=>{const s=newSection(kind,cv.sections.length);s.entries=fields.map((f,i)=>{const e=newEntry(kind,i);e.fields=f;return e;});cv.sections.push(s);return s;};
+function fixture(locale='es-ES'){
+ const es=locale==='es-ES',cv=newCv('PRIVATE_INTERNAL_TITLE',locale);
+ cv.personal={...cv.personal,fullName:'María Álvarez García',nameParts:{given:'María',family:'Álvarez García'},headline:es?'Ingeniera de datos':'Data Engineer',email:'maria.alvarez@example.test',phone:'+34 600 123 456',city:'Madrid',country:es?'España':'Spain',address:'PRIVATE_ADDRESS',fieldVisibility:{address:{enabled:false},nationality:{enabled:false}},nationality:'PRIVATE_NATIONALITY',links:[{id:crypto.randomUUID(),label:'Portfolio',url:'https://example.test/maria',visible:true}]};
+ cv.personal.workPermit=es?'Autorización de trabajo en España':'Eligible to work in Spain';
+ cv.summary=es?'Ingeniera de datos con experiencia en Python, SQL y plataformas de datos. Diseño de procesos ETL, automatización y optimización de consultas.':'Data engineer experienced in Python, SQL and data platforms. ETL pipelines, automation and query optimization.';
+ section(cv,'experience',[{position:es?'Ingeniera de datos':'Data Engineer',company:'Example Data SL',location:'Madrid',dates:{start:{year:2023,month:3},current:true},description:es?'Diseño y mantenimiento de canalizaciones de datos para análisis de negocio.':'Built and maintained data pipelines for business analytics.',achievements:[es?'Reduje el tiempo de proceso un 35 % mediante optimización de SQL.':'Reduced processing time by 35% through SQL optimization.'],technologies:['Python','SQL','PostgreSQL','Docker']},{position:es?'Desarrolladora junior':'Junior Developer',company:'Example Labs',location:'Madrid',dates:{start:{year:2021,month:9},end:{year:2023,month:2},current:false},responsibilities:[es?'Integración de API REST y pruebas de software.':'Integrated REST APIs and wrote software tests.']}]);
+ section(cv,'education',[{qualification:es?'Máster en Ingeniería de Datos':'MSc Data Engineering',institution:'Example University',dates:{start:{year:2020},end:{year:2021},current:false},eqfLevel:'7'}]);
+ section(cv,'technicalSkill',[{title:es?'Programación y datos':'Programming and data',technologies:['Python','SQL','Git','Apache Spark']}]);
+ section(cv,'language',[{title:es?'Español':'Spanish',level:'native'},{title:es?'Inglés':'English',level:'B2'}]);
+ const c=section(cv,'custom',[{title:es?'Proyecto privado':'Private project',description:'PRIVATE_HIDDEN_ENTRY'}]);c.visibility.enabled=false;
+ return cv;
+}
+function attachmentData(cv){return [{name:'cvstudio-data.json',data:encoder.encode(JSON.stringify({format:'cvstudio',schemaVersion:1,appVersion:'0.12.0',scope:'exported-visible-data',document:exportedVisibleDocument(cv)})),mime:'application/json',description:'Datos visibles editables de CV Studio'},{name:'attachment.xml',data:encoder.encode(buildEuropassXml(cv).xml),mime:'text/xml',description:'Candidate XML experimental'}];}
+const cases=[];
+for(const locale of ['es-ES','en-GB']){const cv=fixture(locale);if(jpeg&&locale==='es-ES')cv.photo={visible:true,dataUrl:`data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`};cases.push({name:locale,cv,editable:true});}
+const sparse=newCv('Sparse');sparse.personal.fullName='Ana Ruiz';cases.push({name:'minimal',cv:sparse,editable:false});
+const contactOnly=newCv('Contact only');contactOnly.personal.fullName='Ana Ruiz';contactOnly.personal.email='ana@example.test';cases.push({name:'contact-only',cv:contactOnly,editable:false});
+const photoOnly=newCv('Photo only');photoOnly.personal.fullName='Ana Ruiz';if(jpeg)photoOnly.photo={visible:true,dataUrl:`data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`};cases.push({name:'photo-only',cv:photoOnly,editable:false});
+const long=fixture('en-GB');const exp=long.sections[0];exp.manualOrder=true;exp.entries=Array.from({length:30},(_,i)=>{const e=newEntry('experience',i);e.fields={position:`Engineer ${i+1}`,company:`Organisation ${i+1}`,dates:{start:{year:2020},current:true},description:'Designed data pipelines and monitored application reliability. '.repeat(15),achievements:[`Unique result ${i+1}.`]};return e;});cases.push({name:'long',cv:long,editable:false});
+const manual=fixture();manual.settings.manualBreaks=[manual.sections[1].entries[0].id];cases.push({name:'manual-break',cv:manual,editable:false});
+const names=fixture();names.personal.fullName='Łukasz Žák Élodie Muñoz';cases.push({name:'unicode',cv:names,editable:false});
+const paragraphs=fixture();paragraphs.summary='Primera línea con información.\nSegunda línea con puntuación y C++ / C#.\nÚltima línea con tildes y 100 %.';cases.push({name:'paragraphs',cv:paragraphs,editable:false});
+const overflow=fixture();section(overflow,'softSkill',Array.from({length:35},(_,i)=>({title:`Competencia ${i+1}`,description:'Experiencia en coordinación de equipos y resolución de problemas.'})));cases.push({name:'sidebar-overflow',cv:overflow,editable:true});
+const links=fixture();links.personal.links.push({id:crypto.randomUUID(),label:'Repositorio',url:'https://example.test/'+ 'abcdefghij'.repeat(4),visible:true});cases.push({name:'long-link',cv:links,editable:false});
+const noRail=fixture();noRail.personal={...noRail.personal,email:'',phone:'',city:'',country:'',workPermit:'',links:[]};noRail.sections=noRail.sections.filter(s=>!['technicalSkill','language'].includes(s.kind));cases.push({name:'no-sidebar',cv:noRail,editable:false});
+const rich=fixture();if(jpeg)rich.photo={visible:true,dataUrl:`data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`};
+section(rich,'certification',[{title:'Microsoft Certified: Fabric Data Engineer Associate',institution:'Microsoft',dates:{start:{year:2025,month:7},current:false}}]);
+section(rich,'project',[{title:'Plataforma de datos de movilidad',description:'Procesamiento incremental, modelado dimensional y automatización de cargas con Python y SQL.'}]);
+section(rich,'additional',[{title:'Permiso de conducir',description:'Categoría B'}]);cases.push({name:'professional-rich',cv:rich,editable:true});
+const longName=fixture();longName.personal.fullName='María del Carmen Alejandra Fernández de la Cruz';longName.personal.headline='Ingeniera de datos y especialista en plataformas analíticas distribuidas';longName.sections[0].entries[0].fields.company='Consorcio Internacional para la Transformación Digital y la Investigación Aplicada';cases.push({name:'long-name-company',cv:longName,editable:false});
+const compact=fixture();compact.settings.visualDensity='compact';cases.push({name:'compact',cv:compact,editable:false});
+const nearFull=fixture();section(nearFull,'softSkill',Array.from({length:12},(_,i)=>({title:`Competencia ${i+1}`,description:'Gestión de proyectos y coordinación transversal.'})));cases.push({name:'near-full-sidebar',cv:nearFull,editable:false});
+const nearSingle=newCv('Near single page','en-GB');
+nearSingle.personal={...nearSingle.personal,fullName:'Ana Ruiz',headline:'Data engineer'};
+section(nearSingle,'experience',Array.from({length:13},(_,i)=>({position:`Engineer ${i+1}`,company:'Example Lab',dates:{start:{year:2020}},description:'Designed data pipelines and monitored application reliability.'})));
+const nearSingleProjection=project(nearSingle,'visual');
+const normalLayout=layoutVisual(nearSingleProjection,new PortableFonts(visualFonts).measure);
+assert.equal(normalLayout.pages.length,2,'Spacing regression fixture must have a short continuation at normal density');
+const adaptiveLayout=generatePortablePdf(nearSingleProjection,visualFonts).layout;
+assert.equal(adaptiveLayout.pages.length,1,'Visual export should recover a single page through spacing alone');
+const fieldSizes=layout=>layout.pages.flatMap(page=>page.items.filter(item=>item.type==='text'&&item.role!=='Artifact').map(item=>[item.text,item.size]));
+assert.deepEqual(fieldSizes(adaptiveLayout),fieldSizes(normalLayout),'Compact spacing must preserve typography and content');
+cases.push({name:'near-single-page',cv:nearSingle,editable:false});
+const records=[];const fixed=new Date('2026-01-15T12:00:00Z');
+for(const c of cases){for(const variant of ['visual','ats']){const p=project(c.cv,variant),attachments=variant==='visual'&&c.editable?attachmentData(c.cv):[];const {bytes,layout}=generatePortablePdf(p,variant==='visual'?visualFonts:fonts,{attachments,photoJpeg:p.photo?jpeg:undefined,now:fixed});assert.ok(layoutMatchesProjection(p,layout),`${c.name}-${variant}: projection mismatch`);const filename=`${c.name}-${variant}.pdf`;writeFileSync(join(out,filename),bytes);records.push({case:c.name,variant,filename,expected:expectedText(p),expectedContent:expectedRenderedContent(p),pages:layout.pages.length,layout,attachmentNames:attachments.map(a=>a.name),hidden:['PRIVATE_INTERNAL_TITLE','PRIVATE_ADDRESS','PRIVATE_NATIONALITY','PRIVATE_HIDDEN_ENTRY']});}}
+assert.throws(()=>generatePortablePdf({...project(sparse,'ats'),name:'A'.repeat(10000)},fonts),/Token demasiado largo/);assert.throws(()=>generatePortablePdf({...project(sparse,'ats'),name:'Ana \u0000'},fonts),/Carácter/);assert.throws(()=>generatePortablePdf({...project(sparse,'ats'),name:'Ana \u202e'},fonts),/Carácter/);assert.throws(()=>generatePortablePdf(project(sparse,'ats'),fonts,{attachments:attachmentData(fixture())}),/ATS must be clean/);
+writeFileSync(join(out,'manifest.json'),JSON.stringify(records,null,2));console.log(`Generated ${records.length} PDFs from the production engine; 4 negative assertions passed`);

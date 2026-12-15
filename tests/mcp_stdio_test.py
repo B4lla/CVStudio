@@ -1,0 +1,213 @@
+"""Integration checks for both local MCP modes of the compiled Windows app."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+import uuid
+
+
+TAURI = Path(__file__).resolve().parents[1] / "src-tauri"
+EXE = TAURI / "target/release/cv-studio.exe"
+
+
+def request(method, params=None, request_id=1):
+    message = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        message["params"] = params
+    return message
+
+
+def call(name, arguments=None, request_id=1):
+    return request("tools/call", {"name": name, "arguments": arguments or {}}, request_id)
+
+
+def unpack(response):
+    return json.loads(response["result"]["content"][0]["text"])
+
+
+@unittest.skipUnless(os.name == "nt" and EXE.is_file(), "Requires a Windows release build")
+class McpStdioTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / "Example CV.cvai"
+        self.context = {
+            "format": "cvstudio-ai", "version": 1, "locale": "es-ES",
+            "sections": [
+                {"title": f"Sección {i}", "text": "Ñ😀" * 800}
+                for i in range(1, 13)
+            ],
+        }
+        self.save_context()
+
+    def save_context(self):
+        self.path.write_text(json.dumps(self.context, ensure_ascii=False), encoding="utf-8")
+
+    def run_server(self, messages, path=None, mode="--mcp"):
+        wire = "".join(json.dumps(message) + "\n" for message in messages).encode()
+        return subprocess.run(
+            [str(EXE), mode, str(path or self.path)],
+            input=wire, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+
+    def test_stdio_lists_two_read_only_tools_and_pages_unicode_content(self):
+        run = self.run_server([
+            request("tools/list", request_id=1),
+            request("initialize", {"protocolVersion": "2025-11-25"}, request_id=2),
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            request("tools/list", request_id=3),
+            call("cv_index", request_id=4),
+            call("cv_index", {"offset": 10}, request_id=5),
+            call("cv_read", {"section": 1, "limit": 1, "offset": 1}, request_id=6),
+            call("cv_read", {"section": 1}, request_id=7),
+        ])
+        self.assertEqual((run.returncode, run.stderr), (0, b""))
+        results = {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+        self.assertEqual(len(results), 7)
+        self.assertEqual(results[1]["error"]["code"], -32002)
+        self.assertEqual(results[2]["result"]["protocolVersion"], "2025-11-25")
+        tools = results[3]["result"]["tools"]
+        self.assertEqual([tool["name"] for tool in tools], ["cv_index", "cv_read"])
+        self.assertTrue(all(tool["annotations"]["readOnlyHint"] for tool in tools))
+        index = unpack(results[4])
+        self.assertEqual(index["next"], 10)
+        self.assertEqual(len(index["sections"]), 10)
+        self.assertNotIn("text", index["sections"][0])
+        self.assertEqual(unpack(results[5])["sections"][0]["id"], 11)
+        self.assertEqual(unpack(results[6])["text"], "😀")
+        self.assertEqual(unpack(results[6])["next"], 2)
+        self.assertEqual(len(unpack(results[7])["text"]), 1200)
+
+    def test_stdio_rejects_file_arguments_over_limit_and_private_project_envelopes(self):
+        self.path.write_text('{"format":"cvstudio","document":{"private":"DO_NOT_RETURN"}}', encoding="utf-8")
+        run = self.run_server([
+            request("initialize", {"protocolVersion": "2025-11-25"}, request_id=1),
+            call("cv_read", {"section": 1, "path": str(self.path)}, request_id=2),
+            call("cv_read", {"section": 1, "limit": 2401}, request_id=3),
+            call("cv_read", {"section": 1}, request_id=4),
+            call("write_file", request_id=5),
+        ])
+        self.assertEqual(run.returncode, 0)
+        self.assertNotIn(b"DO_NOT_RETURN", run.stdout)
+        results = {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+        self.assertEqual(results[2]["error"]["code"], -32602)
+        self.assertEqual(results[3]["error"]["code"], -32602)
+        self.assertTrue(results[4]["result"]["isError"])
+        self.assertEqual(results[5]["error"]["code"], -32602)
+        self.assertNotEqual(self.run_server([], self.path.with_suffix(".cv")).returncode, 0)
+
+    def test_edit_saves_only_authorized_text_and_protects_revisions(self):
+        root = Path(self.directory.name)
+        database = sqlite3.connect(root / "cvstudio.sqlite3")
+        self.addCleanup(database.close)
+        database.execute("PRAGMA foreign_keys=ON")
+        for migration in sorted((TAURI / "migrations").glob("*.sql")):
+            database.executescript(migration.read_text(encoding="utf-8"))
+        grant, token, document_id, other_id, section_id, entry_id = (
+            uuid.uuid4() for _ in range(6)
+        )
+        document_id, other_id, section_id, entry_id = map(
+            str, (document_id, other_id, section_id, entry_id)
+        )
+        date = "2026-12-15T00:00:00.000Z"
+        document = {
+            "id": document_id, "revision": 1, "schemaVersion": 1,
+            "displayName": "Prueba", "locale": "es-ES",
+            "createdAt": date, "updatedAt": date, "summary": "Resumen inicial",
+            "personal": {
+                "fullName": "Nombre privado", "headline": "Analista", "email": "private@example.test",
+                "phone": "", "city": "", "country": "", "address": "", "nationality": "",
+                "workPermit": "", "links": [],
+            },
+            "sections": [{
+                "id": section_id, "kind": "experience", "order": 0, "titleOverride": "Título visual privado",
+                "visibility": {"enabled": True}, "manualOrder": False,
+                "entries": [{
+                    "id": entry_id, "kind": "experience", "order": 0, "visibility": {"enabled": True},
+                    "fields": {
+                        "position": "Analista", "company": "Empresa", "description": "Original",
+                        "achievements": ["Original"], "responsibilities": ["Texto oculto"],
+                        "technologies": ["SQL", "Python"],
+                    },
+                    "fieldVisibility": {"responsibilities": {"enabled": True, "ats": False}},
+                }],
+            }],
+            "templates": {"visual": "europass-style-v1", "ats": "ats-v1"},
+            "settings": {"visualDensity": "normal", "manualBreaks": []},
+            "tags": [], "favorite": False, "archived": False,
+        }
+        other = dict(document, id=other_id, summary="Segundo CV privado")
+        with database:
+            for doc in (document, other):
+                row = (doc["id"], 1, json.dumps(doc), date)
+                database.execute("INSERT INTO documents VALUES (?,?,?,?,0)", row)
+                database.execute("INSERT INTO revisions VALUES (?,?,?,?)", row)
+            database.execute("INSERT INTO mcp_edit_grants VALUES (?,?,?)", (
+                document_id, str(grant), hashlib.sha256(token.bytes).hexdigest(),
+            ))
+        link = root / "mcp" / f"{grant}.cvlink"
+        link.parent.mkdir()
+        link.write_text(str(token), encoding="utf-8")
+
+        def live(*messages):
+            initialize = request("initialize", {"protocolVersion": "2025-11-25"}, request_id=0)
+            run = self.run_server([initialize, *messages], link, "--mcp-edit")
+            self.assertEqual((run.returncode, run.stderr), (0, b""))
+            return {r["id"]: r["result"] for r in map(json.loads, run.stdout.splitlines())}
+
+        def update(revision, *pairs, request_id=1):
+            return call("cv_update", {"revision": revision, "changes": [
+                {"target": target, "value": value} for target, value in pairs
+            ]}, request_id)
+
+        achievements = f"{entry_id}:achievements"
+        results = live(
+            request("tools/list", request_id=1), call("cv_index", request_id=2),
+            call("cv_read", {"section": 1}, request_id=3),
+            call("cv_read", {"section": 2}, request_id=4),
+            update(1, ("summary", "Resumen adaptado"), (achievements, ["Mejoré los informes"]), request_id=5),
+            update(1, ("summary", "Obsoleto"), request_id=6),
+            update(2, ("summary", "No se debe guardar"), (f"{entry_id}:responsibilities", []), request_id=7),
+            update(2, ("email", "changed@example.test"), request_id=8),
+            update(2, ("summary", "Resumen adaptado"), request_id=9),
+        )
+        self.assertEqual([tool["name"] for tool in results[1]["tools"]], ["cv_index", "cv_read", "cv_update"])
+        self.assertFalse(results[1]["tools"][2]["annotations"]["readOnlyHint"])
+        payloads = {i: json.loads(results[i]["content"][0]["text"]) for i in (2, 3, 4, 5, 9)}
+        self.assertEqual(payloads[2]["revision"], 1)
+        self.assertIn(achievements, payloads[4]["text"])
+        self.assertIn("technologies: SQL, Python", payloads[4]["text"])
+        self.assertNotIn("Texto oculto", payloads[4]["text"])
+        self.assertNotIn("Título visual privado", str(payloads))
+        self.assertNotIn("private@example.test", str(payloads))
+        self.assertNotIn("Segundo CV privado", str(payloads))
+        self.assertEqual(payloads[5], {"revision": 2, "updated": 2})
+        self.assertTrue(all(results[i]["isError"] for i in (6, 7, 8)))
+        self.assertEqual(payloads[9], {"revision": 2, "updated": 0})
+
+        with database:
+            database.execute("INSERT INTO drafts VALUES (?,?,?,?)", (document_id, 2, "{}", date))
+        self.assertTrue(live(update(2, ("summary", "Hay un borrador")))[1]["isError"])
+        saved = database.execute("SELECT id, revision, body FROM documents").fetchall()
+        revisions = {id_: (revision, json.loads(body)) for id_, revision, body in saved}
+        self.assertEqual(revisions[other_id], (1, other))
+        revision, body = revisions[document_id]
+        self.assertEqual((revision, body["summary"]), (2, "Resumen adaptado"))
+        self.assertEqual(body["personal"], document["personal"])
+        self.assertEqual(body["sections"][0]["entries"][0]["fields"]["achievements"], ["Mejoré los informes"])
+        self.assertEqual(database.execute(
+            "SELECT revision FROM revisions WHERE document_id=? ORDER BY revision", (document_id,)
+        ).fetchall(), [(1,), (2,)])
+
+        with database:
+            database.execute("DELETE FROM mcp_edit_grants")
+        self.assertTrue(live(call("cv_index"))[1]["isError"])
+        self.assertTrue(live(update(2, ("summary", "Revocado")))[1]["isError"])
+
+
+if __name__ == "__main__":
+    unittest.main()

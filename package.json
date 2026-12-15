@@ -1,0 +1,45 @@
+{
+  "name": "cv-studio",
+  "version": "0.12.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "test": "npm run test:core",
+    "test:core": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/core.test.mjs",
+    "format": "prettier --write src tests",
+    "lint": "eslint src tests",
+    "test:schemas": "vitest run tests/schema.test.ts",
+    "build:windows": "tauri build --bundles nsis",
+    "build:windows:offline": "tauri build --bundles nsis --config src-tauri/tauri.offline.conf.json",
+    "test:pdf:portable": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/portable-fixtures.mjs"
+  },
+  "dependencies": {
+    "@fontsource/noto-sans": "5.2.5",
+    "@fontsource/open-sans": "5.3.1",
+    "@fontsource/source-serif-4": "5.3.0",
+    "@tauri-apps/api": "2.2.0",
+    "@tauri-apps/plugin-dialog": "2.2.0",
+    "fontkit": "2.0.4",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "4.10.38",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "zod": "3.24.2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.2.7",
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5",
+    "@vitejs/plugin-react": "4.3.4",
+    "eslint": "9.20.1",
+    "prettier": "3.5.0",
+    "typescript": "5.7.3",
+    "typescript-eslint": "8.24.0",
+    "vite": "6.1.0",
+    "vitest": "3.0.5"
+  }
+}

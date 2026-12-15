@@ -1,0 +1,539 @@
+{
+  "tested": 32,
+  "passed": 32,
+  "failed": [],
+  "files": [
+    {
+      "file": "es-ES-visual.pdf",
+      "pages": 1,
+      "bytes": 90378,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 45,
+      "attachments": [
+        "cvstudio-data.json",
+        "attachment.xml"
+      ],
+      "status": "PASS"
+    },
+    {
+      "file": "es-ES-ats.pdf",
+      "pages": 1,
+      "bytes": 40314,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 30,
+      "line_count": 30,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "en-GB-visual.pdf",
+      "pages": 1,
+      "bytes": 45302,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 41,
+      "attachments": [
+        "cvstudio-data.json",
+        "attachment.xml"
+      ],
+      "status": "PASS"
+    },
+    {
+      "file": "en-GB-ats.pdf",
+      "pages": 1,
+      "bytes": 39286,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 30,
+      "line_count": 30,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "minimal-visual.pdf",
+      "pages": 1,
+      "bytes": 8834,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 1,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "minimal-ats.pdf",
+      "pages": 1,
+      "bytes": 9323,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 1,
+      "line_count": 1,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "contact-only-visual.pdf",
+      "pages": 1,
+      "bytes": 17562,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 2,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "contact-only-ats.pdf",
+      "pages": 1,
+      "bytes": 17494,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 2,
+      "line_count": 2,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "photo-only-visual.pdf",
+      "pages": 1,
+      "bytes": 19756,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 1,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "photo-only-ats.pdf",
+      "pages": 1,
+      "bytes": 9323,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 1,
+      "line_count": 1,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "long-visual.pdf",
+      "pages": 10,
+      "bytes": 188355,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 480,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "long-ats.pdf",
+      "pages": 10,
+      "bytes": 223488,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 412,
+      "line_count": 412,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "manual-break-visual.pdf",
+      "pages": 2,
+      "bytes": 37933,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 48,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "manual-break-ats.pdf",
+      "pages": 1,
+      "bytes": 40314,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 30,
+      "line_count": 30,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "unicode-visual.pdf",
+      "pages": 1,
+      "bytes": 37394,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 45,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "unicode-ats.pdf",
+      "pages": 1,
+      "bytes": 40447,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 30,
+      "line_count": 30,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "paragraphs-visual.pdf",
+      "pages": 1,
+      "bytes": 37539,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 45,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "paragraphs-ats.pdf",
+      "pages": 1,
+      "bytes": 40727,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 31,
+      "line_count": 31,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "sidebar-overflow-visual.pdf",
+      "pages": 3,
+      "bytes": 81691,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 121,
+      "attachments": [
+        "cvstudio-data.json",
+        "attachment.xml"
+      ],
+      "status": "PASS"
+    },
+    {
+      "file": "sidebar-overflow-ats.pdf",
+      "pages": 3,
+      "bytes": 70192,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 101,
+      "line_count": 101,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "long-link-visual.pdf",
+      "pages": 1,
+      "bytes": 38105,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 47,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "long-link-ats.pdf",
+      "pages": 1,
+      "bytes": 40825,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 31,
+      "line_count": 31,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "no-sidebar-visual.pdf",
+      "pages": 1,
+      "bytes": 31442,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 21,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "no-sidebar-ats.pdf",
+      "pages": 1,
+      "bytes": 34389,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 18,
+      "line_count": 18,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "professional-rich-visual.pdf",
+      "pages": 1,
+      "bytes": 94442,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 56,
+      "attachments": [
+        "cvstudio-data.json",
+        "attachment.xml"
+      ],
+      "status": "PASS"
+    },
+    {
+      "file": "professional-rich-ats.pdf",
+      "pages": 1,
+      "bytes": 44223,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 39,
+      "line_count": 39,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "long-name-company-visual.pdf",
+      "pages": 1,
+      "bytes": 38087,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 48,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "long-name-company-ats.pdf",
+      "pages": 1,
+      "bytes": 41383,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 32,
+      "line_count": 32,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "compact-visual.pdf",
+      "pages": 1,
+      "bytes": 37258,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 45,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "compact-ats.pdf",
+      "pages": 1,
+      "bytes": 40314,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 30,
+      "line_count": 30,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "near-full-sidebar-visual.pdf",
+      "pages": 2,
+      "bytes": 44535,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric-regional": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 0,
+      "line_count": 73,
+      "attachments": [],
+      "status": "PASS"
+    },
+    {
+      "file": "near-full-sidebar-ats.pdf",
+      "pages": 2,
+      "bytes": 51258,
+      "extraction": {
+        "pypdf": true,
+        "mupdf": true,
+        "geometric": true,
+        "poppler-raw": true,
+        "poppler-layout": true
+      },
+      "tagged_marked_content": 55,
+      "line_count": 55,
+      "attachments": [],
+      "status": "PASS"
+    }
+  ],
+  "engines": [
+    "pypdf",
+    "PyMuPDF content",
+    "PyMuPDF geometric (per region for Visual)",
+    "Poppler raw",
+    "Poppler layout"
+  ],
+  "scope": "Actual portable production writer; not browser integration or external ATS certification"
+}

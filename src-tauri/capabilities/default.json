@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/desktop-schema.json","identifier":"main","description":"Main window, local dialogs only","windows":["main"],"permissions":["core:default","core:window:allow-destroy"]}
