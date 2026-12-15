@@ -301,7 +301,7 @@ class McpStdioTests(unittest.TestCase):
             update(2, ("email", "changed@example.test"), request_id=8),
             update(2, ("summary", "Resumen adaptado"), request_id=9),
         )
-        self.assertEqual([tool["name"] for tool in results[1]["tools"]], ["cv_index", "cv_read", "cv_create", "cv_update"])
+        self.assertEqual([tool["name"] for tool in results[1]["tools"]], ["cv_index", "cv_read", "cv_inspect", "cv_create", "cv_update"])
         self.assertFalse(results[1]["tools"][2]["annotations"]["readOnlyHint"])
         payloads = {i: json.loads(results[i]["content"][0]["text"]) for i in (2, 3, 4, 5, 9)}
         self.assertEqual(payloads[2]["revision"], 1)
