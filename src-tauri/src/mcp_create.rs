@@ -159,6 +159,7 @@ fn blank(value: &Value) -> bool {
 pub(super) fn has_content(field: &str, value: &Value) -> bool {
     match field {
         "permission" => false,
+        "nameParts" => value.as_object().is_some_and(|parts|parts.values().any(|v|!blank(v))),
         "dates" => value["current"] == true || value["start"].is_object() || value["end"].is_object(),
         "url" => value.as_str().is_some_and(check_url),
         _ => !blank(value),
