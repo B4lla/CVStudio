@@ -175,7 +175,7 @@ class McpStdioTests(unittest.TestCase):
             update(2, ("email", "changed@example.test"), request_id=8),
             update(2, ("summary", "Resumen adaptado"), request_id=9),
         )
-        self.assertEqual([tool["name"] for tool in results[1]["tools"]], ["cv_index", "cv_read", "cv_update"])
+        self.assertEqual([tool["name"] for tool in results[1]["tools"]], ["cv_index", "cv_read", "cv_create", "cv_update"])
         self.assertFalse(results[1]["tools"][2]["annotations"]["readOnlyHint"])
         payloads = {i: json.loads(results[i]["content"][0]["text"]) for i in (2, 3, 4, 5, 9)}
         self.assertEqual(payloads[2]["revision"], 1)
@@ -203,10 +203,48 @@ class McpStdioTests(unittest.TestCase):
             "SELECT revision FROM revisions WHERE document_id=? ORDER BY revision", (document_id,)
         ).fetchall(), [(1,), (2,)])
 
+
+        create = lambda revision, **kwargs: call("cv_create", {"revision": revision, **kwargs})
+        with database:
+            database.execute("DELETE FROM drafts")
+        created = live(create(2, personal={"city": "Madrid"}, sections=[
+            {"kind": "education", "entries": [{"fields": {
+                "qualification": "DAW", "institution": "Centro",
+                "dates": {"start": {"year": 2024}, "current": True}}}]},
+            {"kind": "experience", "sectionId": section_id, "entries": [
+                {"fields": {"position": "Developer", "company": "Otra empresa"}}]},
+            {"kind": "project", "entries": [{"fields": {"title": "CVStudio", "technologies": ["Rust"]}}]},
+        ], fillEntries=[{"entryId": entry_id, "kind": "experience", "fields": {"location": "Madrid"}}],
+            links=[{"label": "Portfolio", "url": "https://example.test"}], tags=["developer"]))
+        self.assertNotIn("isError", created[1])
+        payload = json.loads(created[1]["content"][0]["text"])
+        self.assertEqual(payload["revision"], 3)
+        self.assertEqual(len(payload["entriesCreated"]), 3)
+        self.assertEqual(len(payload["sectionsCreated"]), 2)
+        for args in (
+            {"personal": {"fullName": "Overwrite"}},
+            {"sections": [{"kind": "project", "entries": [{"fields": {"company": "Invalid"}}]}]},
+            {"sections": [{"kind": "education", "entries": [{"fields": {"dates": {"start": {"year": 2023, "month": 2, "day": 29}, "current": True}}}]}]},
+            {"fillEntries": [{"entryId": entry_id, "kind": "experience", "fields": {"company": "Overwrite"}}]},
+            {"sections": [{"kind": "reference", "entries": [{"fields": {"contact": "private"}}]}]},
+        ):
+            self.assertTrue(live(create(3, **args))[1]["isError"])
+        self.assertTrue(live(create(2, tags=["stale"]))[1]["isError"])
+        row = database.execute("SELECT revision, body FROM documents WHERE id=?", (document_id,)).fetchone()
+        self.assertEqual(row[0], 3)
+        body = json.loads(row[1])
+        self.assertEqual(body["personal"]["fullName"], document["personal"]["fullName"])
+        self.assertEqual(body["personal"]["city"], "Madrid")
+        self.assertEqual(body["sections"][0]["entries"][0]["fields"]["company"], "Empresa")
+        self.assertEqual(body["sections"][0]["entries"][0]["fields"]["location"], "Madrid")
+        self.assertEqual(len(body["sections"]), 3)
+        self.assertEqual(database.execute("SELECT count(*) FROM revisions WHERE document_id=?", (document_id,)).fetchone()[0], 3)
+
         with database:
             database.execute("DELETE FROM mcp_edit_grants")
         self.assertTrue(live(call("cv_index"))[1]["isError"])
-        self.assertTrue(live(update(2, ("summary", "Revocado")))[1]["isError"])
+        self.assertTrue(live(update(3, ("summary", "Revocado")))[1]["isError"])
+        self.assertTrue(live(create(3, tags=["revoked"]))[1]["isError"])
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ export const english:Record<string,string>={
  'No se pudo consultar la conexión de edición.':'Could not check the editing connection.',
  'Conexión de edición activada.':'Editing connection enabled.','Conexión de edición revocada.':'Editing connection revoked.',
  'No se pudo cambiar la conexión. Comprueba que el CV esté guardado y sin conflictos.':'Could not change the connection. Save the CV and resolve any conflicts first.',
- 'El asistente podrá leer el contenido profesional visible en ATS y guardar cambios de redacción en este CV. Cada cambio crea una revisión en el historial.':'The assistant can read ATS-visible professional content and save wording changes to this CV. Each update creates a revision in the history.',
+ 'El asistente podrá crear secciones, entradas y datos personales, completar campos vacíos y guardar cambios de redacción en este CV. No podrá leer datos personales privados ni referencias. Cada operación guardada crea una revisión.':'The assistant can create sections, entries and personal details, fill empty fields and save wording changes in this CV. It cannot read private personal details or references. Each saved operation creates a revision.',
  'Claude y otros clientes (JSON)':'Claude and other clients (JSON)','Revocar edición':'Revoke editing',
  'Guarda este CV para activar la edición por MCP.':'Save this CV to enable MCP editing.',
  'Activar edición para este CV':'Enable editing for this CV','Se han cargado los cambios guardados por MCP.':'Saved MCP changes loaded.',

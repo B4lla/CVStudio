@@ -11,6 +11,7 @@ mod families;
 mod file_dialogs;
 mod mcp;
 mod mcp_edit;
+mod mcp_create;
 
 fn run_mcp_from_args() {
     let mut args = std::env::args_os().skip(1);
