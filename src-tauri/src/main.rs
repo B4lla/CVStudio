@@ -82,7 +82,58 @@ fn dismiss_export_issue(state:State<Db>,id:String)->Result<(),String>{validate_i
 fn list_cvs(state:State<Db>)->Result<Vec<Row>,String>{let conn=state.0.lock().map_err(error)?;let mut q=conn.prepare("SELECT d.body,d.trashed,t.trashed_at FROM documents d LEFT JOIN trash_dates t ON t.document_id=d.id ORDER BY d.updated_at DESC").map_err(error)?;let rows=q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?,r.get::<_,Option<String>>(2)?))).map_err(error)?;rows.map(|r|{let (body,trashed,trashed_at)=r.map_err(error)?;Ok(Row{document:parse(body)?,trashed,trashed_at})}).collect()}
 #[tauri::command]
 fn save_cv(state:State<Db>,document:Value)->Result<Value,String>{let mut conn=state.0.lock().map_err(error)?;let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;let saved=save_in_tx(&tx,document)?;tx.commit().map_err(error)?;Ok(saved)}
-fn save_in_tx(tx:&rusqlite::Transaction<'_>,mut document:Value)->Result<Value,String>{let (id,expected)=validate_document(&document)?;let id=id.to_owned();families::check_primary(tx,&document)?;let current:Option<(i64,bool)>=tx.query_row("SELECT revision,trashed FROM documents WHERE id=?1",[&id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(error)?;if current.map(|x|x.0).unwrap_or(0)!=expected||current.is_some_and(|x|x.1){return Err("Conflicto de revisión; vuelve a abrir el CV".into());}let rev=expected+1;let now=chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true);document["revision"]=rev.into();document["updatedAt"]=now.clone().into();let body=document.to_string();tx.execute("INSERT INTO documents(id,revision,body,updated_at) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,body=excluded.body,updated_at=excluded.updated_at",params![id,rev,body,now]).map_err(error)?;tx.execute("INSERT INTO revisions(document_id,revision,body,created_at) VALUES(?1,?2,?3,?4)",params![id,rev,body,now]).map_err(error)?;tx.execute("DELETE FROM drafts WHERE document_id=?1 AND base_revision<=?2",params![id,expected]).map_err(error)?;Ok(document)}
+// Stable, non-sensitive save stages. MCP maps these to actionable errors without
+// exposing database paths, SQL parameters or CV contents.
+#[derive(Debug)]
+enum SaveFailure {
+    InvalidDocument, Family, ReadRevision, Conflict, HistoryConflict,
+    WriteDocument, WriteHistory, ClearDraft,
+}
+impl SaveFailure {
+    fn ui_message(&self) -> &'static str {
+        match self {
+            Self::InvalidDocument => "Documento inválido o demasiado grande",
+            Self::Family => "No se pudo validar el grupo de versiones del CV",
+            Self::Conflict => "Conflicto de revisión; vuelve a abrir el CV",
+            Self::HistoryConflict => "El historial ya contiene la siguiente revisión; recupera el CV desde una copia válida",
+            _ => "Error de almacenamiento local",
+        }
+    }
+    fn mcp_message(&self) -> &'static str {
+        match self {
+            Self::InvalidDocument => "INVALID_DOCUMENT: proposed CV exceeds schema or size limits; check field types, dates, and collection lengths",
+            Self::Family => "FAMILY_CONFLICT: could not validate the CV version family; check the library in CV Studio",
+            Self::ReadRevision => "STORAGE_READ: could not read the saved revision",
+            Self::Conflict => "REVISION_CONFLICT: reopen the CV and call cv_index before retrying",
+            Self::HistoryConflict => "HISTORY_CONFLICT: the next revision already exists; recover the CV from a valid backup or duplicate it in CV Studio",
+            Self::WriteDocument => "STORAGE_DOCUMENT: could not write the CV; check free disk space and database write access",
+            Self::WriteHistory => "STORAGE_HISTORY: could not record the revision; no changes were saved",
+            Self::ClearDraft => "STORAGE_DRAFT: could not clear the saved draft; no changes were saved",
+        }
+    }
+}
+fn save_in_tx(tx:&rusqlite::Transaction<'_>,document:Value)->Result<Value,String>{
+    save_in_tx_detailed(tx,document).map_err(|e|e.ui_message().to_owned())
+}
+fn save_in_tx_detailed(tx:&rusqlite::Transaction<'_>,mut document:Value)->Result<Value,SaveFailure>{
+    let (id,expected)=validate_document(&document).map_err(|_|SaveFailure::InvalidDocument)?;
+    let id=id.to_owned();
+    families::check_primary(tx,&document).map_err(|_|SaveFailure::Family)?;
+    let current:Option<(i64,bool)>=tx.query_row("SELECT revision,trashed FROM documents WHERE id=?1",[&id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|_|SaveFailure::ReadRevision)?;
+    if current.map(|x|x.0).unwrap_or(0)!=expected||current.is_some_and(|x|x.1){return Err(SaveFailure::Conflict);}
+    let rev=expected.checked_add(1).ok_or(SaveFailure::InvalidDocument)?;
+    let history_exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM revisions WHERE document_id=?1 AND revision=?2)",params![id,rev],|r|r.get(0)).map_err(|_|SaveFailure::ReadRevision)?;
+    if history_exists{return Err(SaveFailure::HistoryConflict);}
+    let now=chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true);
+    document["revision"]=rev.into();
+    document["updatedAt"]=now.clone().into();
+    validate_document(&document).map_err(|_|SaveFailure::InvalidDocument)?;
+    let body=document.to_string();
+    tx.execute("INSERT INTO documents(id,revision,body,updated_at) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,body=excluded.body,updated_at=excluded.updated_at",params![id,rev,body,now]).map_err(|_|SaveFailure::WriteDocument)?;
+    tx.execute("INSERT INTO revisions(document_id,revision,body,created_at) VALUES(?1,?2,?3,?4)",params![id,rev,body,now]).map_err(|_|SaveFailure::WriteHistory)?;
+    tx.execute("DELETE FROM drafts WHERE document_id=?1 AND base_revision<=?2",params![id,expected]).map_err(|_|SaveFailure::ClearDraft)?;
+    Ok(document)
+}
 #[tauri::command]
 fn set_trash(state:State<Db>,id:String,trashed:bool)->Result<(),String>{validate_id(&id)?;let mut conn=state.0.lock().map_err(error)?;let tx=conn.transaction().map_err(error)?;if tx.execute("UPDATE documents SET trashed=?1 WHERE id=?2",params![trashed,id]).map_err(error)?!=1{return Err("CV no encontrado".into());}if trashed{tx.execute("DELETE FROM mcp_edit_grants WHERE document_id=?1",[&id]).map_err(error)?;tx.execute("INSERT OR IGNORE INTO trash_dates(document_id,trashed_at) VALUES(?1,?2)",params![id,chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true)]).map_err(error)?;}else{tx.execute("DELETE FROM trash_dates WHERE document_id=?1",[&id]).map_err(error)?;}tx.commit().map_err(error)?;Ok(())}
 #[tauri::command]

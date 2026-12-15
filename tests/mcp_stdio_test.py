@@ -246,6 +246,23 @@ class McpStdioTests(unittest.TestCase):
         self.assertEqual(len(body["sections"]), 3)
         self.assertEqual(database.execute("SELECT count(*) FROM revisions WHERE document_id=?", (document_id,)).fetchone()[0], 3)
 
+        # A conflicting history record must produce an actionable error and preserve the CV.
+        with database:
+            database.execute("INSERT INTO revisions VALUES (?,?,?,?)", (document_id, 4, row[1], date))
+        for response in (live(update(3, ("summary", "Must roll back")))[1],
+                         live(create(3, tags=["must-roll-back"]))[1]):
+            self.assertTrue(response["isError"])
+            self.assertIn("HISTORY_CONFLICT", response["content"][0]["text"])
+        self.assertEqual(database.execute("SELECT revision, body FROM documents WHERE id=?", (document_id,)).fetchone(), row)
+        with database:
+            database.execute("DELETE FROM revisions WHERE document_id=? AND revision=4", (document_id,))
+            database.execute("UPDATE documents SET revision=4 WHERE id=?", (document_id,))
+        inconsistent = live(call("cv_index"))[1]
+        self.assertTrue(inconsistent["isError"])
+        self.assertIn("REVISION_METADATA_CONFLICT", inconsistent["content"][0]["text"])
+        with database:
+            database.execute("UPDATE documents SET revision=3 WHERE id=?", (document_id,))
+
         with database:
             database.execute("DELETE FROM mcp_edit_grants")
         self.assertTrue(live(call("cv_index"))[1]["isError"])

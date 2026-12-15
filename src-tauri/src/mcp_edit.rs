@@ -1,5 +1,5 @@
 //! A revocable local MCP connection to one saved CV.
-use crate::{error, mcp, mcp_create, save_in_tx, validate_id, validation, Db};
+use crate::{error, mcp, mcp_create, save_in_tx_detailed, validate_id, validation, Db};
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
@@ -215,17 +215,21 @@ impl Live {
     }
 
     fn document(tx: &Transaction<'_>, grant: &str, verifier: &str) -> Result<Value, &'static str> {
-        let raw: Option<String> = tx
+        let raw: Option<(String, i64, String)> = tx
             .query_row(
-                "SELECT d.body FROM mcp_edit_grants g JOIN documents d ON d.id=g.document_id
+                "SELECT d.id,d.revision,d.body FROM mcp_edit_grants g JOIN documents d ON d.id=g.document_id
              WHERE g.grant_id=?1 AND g.verifier=?2 AND d.trashed=0",
                 params![grant, verifier],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
             )
             .optional()
             .map_err(|_| STORAGE)?;
-        let document = serde_json::from_str(&raw.ok_or(DISCONNECTED)?).map_err(|_| STORAGE)?;
-        crate::validate_document(&document).map_err(|_| STORAGE)?;
+        let (id, revision, body) = raw.ok_or(DISCONNECTED)?;
+        let document = serde_json::from_str(&body).map_err(|_| "INVALID_SAVED_DOCUMENT: saved CV is not valid JSON")?;
+        let (body_id, body_revision) = crate::validate_document(&document).map_err(|_| "INVALID_SAVED_DOCUMENT: saved CV violates the schema")?;
+        if body_id != id.as_str() || body_revision != revision {
+            return Err("REVISION_METADATA_CONFLICT: saved CV metadata disagrees with the database; reopen or recover the CV in CV Studio");
+        }
         Ok(document)
     }
 
@@ -246,7 +250,7 @@ impl Live {
             [doc["id"].as_str()], |row| row.get(0)).map_err(|_| STORAGE)?;
         if dirty { return Err("Save the draft in CV Studio before applying AI changes"); }
         let mut result = mcp_create::apply(&mut doc, input)?;
-        let doc = save_in_tx(&tx, doc).map_err(|_| "The proposed content is invalid or could not be saved")?;
+        let doc = save_in_tx_detailed(&tx, doc).map_err(|e| e.mcp_message())?;
         tx.commit().map_err(|_| STORAGE)?;
         result["revision"] = doc["revision"].clone();
         Ok(result)
@@ -287,8 +291,8 @@ impl Live {
         if updated == 0 {
             return Ok(json!({"revision":patch.revision,"updated":0}));
         }
-        let doc = save_in_tx(&tx, doc)
-            .map_err(|_| "The proposed revision is invalid or could not be saved")?;
+        let doc = save_in_tx_detailed(&tx, doc)
+            .map_err(|e| e.mcp_message())?;
         tx.commit().map_err(|_| STORAGE)?;
         Ok(json!({"revision":doc["revision"],"updated":updated}))
     }

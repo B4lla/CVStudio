@@ -119,3 +119,6 @@ La [guía de uso y privacidad](DOCUMENTACION.html) cubre los flujos principales,
 ## Licencia
 
 Este repositorio no incluye un archivo de licencia. La publicación del código fuente no concede por sí sola permiso para reutilizarlo o redistribuirlo; consulta al propietario del proyecto.
+
+#### Errores de guardado MCP
+Si el servidor devuelve `REVISION_CONFLICT`, consulta `cv_index` y vuelve a intentar con la revisión actual. `INVALID_DOCUMENT` indica tipos, campos o límites del esquema incorrectos. `HISTORY_CONFLICT` o `REVISION_METADATA_CONFLICT` indican inconsistencias del almacenamiento: no se sobrescribe el historial; recupera el documento en CV Studio. `STORAGE_*` identifica la fase de guardado que falló sin revelar datos privados ni rutas locales. Un fallo revierte el lote completo.
