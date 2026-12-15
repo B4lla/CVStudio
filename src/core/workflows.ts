@@ -15,7 +15,7 @@ export function copySection(target:CvDocument,section:Section):CvDocument {const
 export function copyEntry(target:CvDocument,section:Section,entry:Entry):CvDocument {if(section.kind!==entry.kind)throw new Error('Tipo incompatible');const s=target.sections.find(x=>x.id===section.id);if(!s||s.kind!==entry.kind)throw new Error('Sección de destino no disponible o incompatible');return {...target,sections:target.sections.map(x=>x.id===s.id?{...x,entries:[...x.entries,{...structuredClone(entry),id:id(),order:Math.max(-1,...x.entries.map(e=>e.order))+1}]}:x)};}
 export function recoverDraft(draft:CvDocument,base?:CvDocument){if((base?.revision??0)===draft.revision)return {document:draft,base};return {document:duplicateCv(draft,`${draft.displayName} (recuperado)`.slice(0,200)),base:undefined};}
 export async function sha256(bytes:Uint8Array):Promise<string>{return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(bytes)))).map(x=>x.toString(16).padStart(2,'0')).join('');}
-export function projectEnvelope(cv:CvDocument){return {format:'cvstudio',schemaVersion:1,appVersion:'0.12.0',scope:'full-project',document:cv};}
+export function projectEnvelope(cv:CvDocument){return {format:'cvstudio',schemaVersion:1,appVersion:'0.13.0',scope:'full-project',document:cv};}
 export function unpackProject(raw:unknown):unknown {if(!raw||typeof raw!=='object')throw new Error('Archivo de proyecto inválido');const x=raw as Record<string,unknown>;if(x.format!=='cvstudio'||x.schemaVersion!==1||!['full-project','exported-visible-data'].includes(String(x.scope)))throw new Error('Formato o versión de proyecto incompatible');return x.document;}
 
 // Profile copies are explicitly detached from the source CV, with all nested IDs remapped.

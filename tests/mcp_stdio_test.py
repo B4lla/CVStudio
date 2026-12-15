@@ -11,7 +11,7 @@ import uuid
 
 
 TAURI = Path(__file__).resolve().parents[1] / "src-tauri"
-EXE = TAURI / "target/release/cv-studio.exe"
+EXE = Path(os.environ.get("CVSTUDIO_TEST_EXE", str(TAURI / "target/release/cv-studio.exe")))
 
 
 def request(method, params=None, request_id=1):
@@ -100,6 +100,132 @@ class McpStdioTests(unittest.TestCase):
         self.assertEqual(results[5]["error"]["code"], -32602)
         self.assertNotEqual(self.run_server([], self.path.with_suffix(".cv")).returncode, 0)
 
+    def test_create_from_blank_cv_and_reuse_live_link(self):
+        root = Path(self.directory.name)
+        db = sqlite3.connect(root / "cvstudio.sqlite3")
+        self.addCleanup(db.close)
+        db.execute("PRAGMA foreign_keys=ON")
+        for migration in sorted((TAURI / "migrations").glob("*.sql")):
+            db.executescript(migration.read_text(encoding="utf-8"))
+        document_id, grant, token = str(uuid.uuid4()), uuid.uuid4(), uuid.uuid4()
+        date = "2026-12-15T00:00:00.000Z"
+        blank = {
+            "id": document_id, "schemaVersion": 1, "revision": 1,
+            "displayName": "Nuevo CV", "locale": "es-ES",
+            "createdAt": date, "updatedAt": date,
+            "personal": {**dict.fromkeys(("fullName", "headline", "email", "phone",
+                "city", "country", "address", "nationality", "workPermit"), ""), "links": []},
+            "summary": "", "sections": [],
+            "templates": {"visual": "europass-style-v1", "ats": "ats-v1"},
+            "settings": {"visualDensity": "normal", "manualBreaks": []},
+            "tags": [], "favorite": False, "archived": False,
+        }
+        with db:
+            row = (document_id, 1, json.dumps(blank), date)
+            db.execute("INSERT INTO documents VALUES (?,?,?,?,0)", row)
+            db.execute("INSERT INTO revisions VALUES (?,?,?,?)", row)
+            db.execute("INSERT INTO mcp_edit_grants VALUES (?,?,?)",
+                (document_id, str(grant), hashlib.sha256(token.bytes).hexdigest()))
+        link = root / "mcp" / f"{grant}.cvlink"
+        link.parent.mkdir()
+        link.write_text(str(token), encoding="utf-8")
+        original_link = link.read_bytes()
+
+        def run_live(*messages):
+            run = self.run_server([
+                request("initialize", {"protocolVersion": "2025-11-25"}, request_id=0),
+                *messages
+            ], link, "--mcp-edit")
+            self.assertEqual((run.returncode, run.stderr), (0, b""))
+            return {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+
+        kinds = {
+            "experience": {"position": "Developer", "company": "Example", "dates": {"start": {"year": 2024, "month": 2}, "current": True}},
+            "internship": {"position": "Intern", "company": "Example"},
+            "education": {"qualification": "DAW", "institution": "Centro", "dates": {"start": {"year": 2022}, "end": {"year": 2024}, "current": False}},
+            "certification": {"title": "Certificate"}, "course": {"title": "Course"},
+            "technicalSkill": {"title": "Python", "technologies": ["SQL"]},
+            "softSkill": {"title": "Teamwork"}, "language": {"title": "English", "level": "B2"},
+            "project": {"title": "Project", "technologies": ["Rust"]},
+            "award": {"title": "Award"}, "volunteer": {"organization": "Group"},
+            "publication": {"title": "Article"}, "event": {"title": "Conference"},
+            "affiliation": {"organization": "Association"}, "reference": {"title": "Reference"},
+            "additional": {"title": "Additional"}, "custom": {"title": "Custom", "bullets": ["Item"]},
+        }
+        first = run_live(
+            request("tools/list", request_id=1), call("cv_index", request_id=2),
+            call("cv_read", {"section": 1}, request_id=3),
+            call("cv_update", {"revision": 1, "changes": [{"target": "summary", "value": "Initial summary"}]}, request_id=4),
+            call("cv_create", {"revision": 2, "personal": {"fullName": "Test Name", "headline": "Developer", "email": "test@example.test"},
+                "sections": [{"kind": kind, "entries": [{"fields": fields}]} for kind, fields in kinds.items()]}, request_id=5),
+            call("cv_index", request_id=6),
+            call("cv_create", {"revision": 2, "tags": ["stale"]}, request_id=7),
+        )
+        self.assertIn("cv_create", [tool["name"] for tool in first[1]["result"]["tools"]])
+        initial = unpack(first[2])
+        self.assertEqual(initial["revision"], 1)
+        self.assertTrue(initial["creationAvailable"])
+        self.assertFalse(initial["hasProfessionalSections"])
+        self.assertEqual(initial["sections"], [{"id": 1, "title": "profile"}])
+        self.assertEqual(unpack(first[4]), {"revision": 2, "updated": 1})
+        created = unpack(first[5])
+        self.assertEqual(created["revision"], 3)
+        self.assertEqual(len(created["sectionsCreated"]), 17)
+        self.assertEqual(len(created["entriesCreated"]), 17)
+        self.assertEqual(unpack(first[6])["revision"], 3)
+        self.assertIn("REVISION_CONFLICT", first[7]["result"]["content"][0]["text"])
+        self.assertEqual(link.read_bytes(), original_link)
+        project = next(x for x in created["sectionsCreated"] if x["kind"] == "project")
+        second = run_live(call("cv_index", request_id=1), call("cv_create", {
+            "revision": 3, "sections": [{"kind": "project", "sectionId": project["sectionId"],
+                "entries": [{"fields": {"title": "Second project"}}]}]}, request_id=2))
+        self.assertEqual(unpack(second[1])["revision"], 3)
+        self.assertEqual(unpack(second[2])["revision"], 4)
+        self.assertEqual(link.read_bytes(), original_link)
+        revision, raw = db.execute("SELECT revision,body FROM documents WHERE id=?", (document_id,)).fetchone()
+        saved = json.loads(raw)
+        self.assertEqual(revision, 4)
+        self.assertEqual(saved["personal"]["fullName"], "Test Name")
+        self.assertEqual(saved["summary"], "Initial summary")
+        self.assertEqual(len(saved["sections"]), 17)
+        self.assertEqual(sum(len(section["entries"]) for section in saved["sections"]), 18)
+        self.assertEqual(db.execute("SELECT revision FROM revisions WHERE document_id=? ORDER BY revision",
+            (document_id,)).fetchall(), [(1,), (2,), (3,), (4,)])
+        with db:
+            db.execute("DELETE FROM mcp_edit_grants WHERE document_id=?", (document_id,))
+        rejected = run_live(call("cv_create", {"revision": 4, "tags": ["revoked"]}))
+        self.assertTrue(rejected[1]["result"]["isError"])
+        self.assertEqual(db.execute("SELECT revision,body FROM documents WHERE id=?", (document_id,)).fetchone(), (revision, raw))
+
+        # Also exercise cv_create as the very first write on a completely empty CV.
+        direct_id, direct_grant, direct_token = str(uuid.uuid4()), uuid.uuid4(), uuid.uuid4()
+        fresh = dict(blank, id=direct_id)
+        with db:
+            row = (direct_id, 1, json.dumps(fresh), date)
+            db.execute("INSERT INTO documents VALUES (?,?,?,?,0)", row)
+            db.execute("INSERT INTO revisions VALUES (?,?,?,?)", row)
+            db.execute("INSERT INTO mcp_edit_grants VALUES (?,?,?)",
+                (direct_id, str(direct_grant), hashlib.sha256(direct_token.bytes).hexdigest()))
+        direct_link = root / "mcp" / f"{direct_grant}.cvlink"
+        direct_link.write_text(str(direct_token), encoding="utf-8")
+        run = self.run_server([
+            request("initialize", {"protocolVersion": "2025-11-25"}, request_id=0),
+            call("cv_create", {"revision": 1, "personal": {"fullName": "Fresh Name"},
+                "summary": "First summary", "sections": [
+                    {"kind": "experience", "entries": [{"fields": kinds["experience"]}]},
+                    {"kind": "education", "entries": [{"fields": kinds["education"]}]},
+                    {"kind": "project", "entries": [{"fields": kinds["project"]}]},
+                ]}, request_id=1),
+        ], direct_link, "--mcp-edit")
+        self.assertEqual((run.returncode, run.stderr), (0, b""))
+        results = {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+        self.assertEqual(results[0]["result"]["serverInfo"]["version"], "0.13.0")
+        self.assertEqual(unpack(results[1])["revision"], 2)
+        direct = json.loads(db.execute("SELECT body FROM documents WHERE id=?", (direct_id,)).fetchone()[0])
+        self.assertEqual(direct["personal"]["fullName"], "Fresh Name")
+        self.assertEqual(direct["summary"], "First summary")
+        self.assertEqual([s["kind"] for s in direct["sections"]], ["experience", "education", "project"])
+
     def test_edit_saves_only_authorized_text_and_protects_revisions(self):
         root = Path(self.directory.name)
         database = sqlite3.connect(root / "cvstudio.sqlite3")
@@ -175,7 +301,7 @@ class McpStdioTests(unittest.TestCase):
             update(2, ("email", "changed@example.test"), request_id=8),
             update(2, ("summary", "Resumen adaptado"), request_id=9),
         )
-        self.assertEqual([tool["name"] for tool in results[1]["tools"]], ["cv_index", "cv_read", "cv_update"])
+        self.assertEqual([tool["name"] for tool in results[1]["tools"]], ["cv_index", "cv_read", "cv_create", "cv_update"])
         self.assertFalse(results[1]["tools"][2]["annotations"]["readOnlyHint"])
         payloads = {i: json.loads(results[i]["content"][0]["text"]) for i in (2, 3, 4, 5, 9)}
         self.assertEqual(payloads[2]["revision"], 1)
@@ -203,10 +329,71 @@ class McpStdioTests(unittest.TestCase):
             "SELECT revision FROM revisions WHERE document_id=? ORDER BY revision", (document_id,)
         ).fetchall(), [(1,), (2,)])
 
+
+        create = lambda revision, **kwargs: call("cv_create", {"revision": revision, **kwargs})
+        with database:
+            database.execute("DELETE FROM drafts")
+        created = live(create(2, personal={"city": "Madrid"}, sections=[
+            {"kind": "education", "entries": [{"fields": {
+                "qualification": "DAW", "institution": "Centro",
+                "dates": {"start": {"year": 2024}, "current": True}}}]},
+            {"kind": "experience", "sectionId": section_id, "entries": [
+                {"fields": {"position": "Developer", "company": "Otra empresa"}}]},
+            {"kind": "project", "entries": [{"fields": {"title": "CVStudio", "technologies": ["Rust"]}}]},
+        ], fillEntries=[{"entryId": entry_id, "kind": "experience", "fields": {"location": "Madrid"}}],
+            links=[{"label": "Portfolio", "url": "https://example.test"}], tags=["developer"],
+            photo={"dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0yQAAAAASUVORK5CYII="},
+            personalVisibility={"city": {"enabled": True, "ats": False}}))
+        self.assertNotIn("isError", created[1])
+        payload = json.loads(created[1]["content"][0]["text"])
+        self.assertEqual(payload["revision"], 3)
+        self.assertEqual(len(payload["entriesCreated"]), 3)
+        self.assertEqual(len(payload["sectionsCreated"]), 2)
+        self.assertTrue(payload["photoCreated"])
+        for args in (
+            {"personal": {"fullName": "Overwrite"}},
+            {"photo": {"dataUrl": "data:image/png;base64,AAAA"}},
+            {"sections": [{"kind": "project", "entries": [{"fields": {"company": "Invalid"}}]}]},
+            {"sections": [{"kind": "education", "entries": [{"fields": {"dates": {"start": {"year": 2023, "month": 2, "day": 29}, "current": True}}}]}]},
+            {"fillEntries": [{"entryId": entry_id, "kind": "experience", "fields": {"company": "Overwrite"}}]},
+            {"sections": [{"kind": "reference", "entries": [{"fields": {"contact": "private"}}]}]},
+        ):
+            self.assertTrue(live(create(3, **args))[1]["isError"])
+        self.assertTrue(live(create(2, tags=["stale"]))[1]["isError"])
+        row = database.execute("SELECT revision, body FROM documents WHERE id=?", (document_id,)).fetchone()
+        self.assertEqual(row[0], 3)
+        body = json.loads(row[1])
+        self.assertEqual(body["personal"]["fullName"], document["personal"]["fullName"])
+        self.assertEqual(body["personal"]["city"], "Madrid")
+        self.assertFalse(body["personal"]["fieldVisibility"]["city"]["ats"])
+        self.assertTrue(body["photo"]["visible"])
+        self.assertEqual(body["sections"][0]["entries"][0]["fields"]["company"], "Empresa")
+        self.assertEqual(body["sections"][0]["entries"][0]["fields"]["location"], "Madrid")
+        self.assertEqual(len(body["sections"]), 3)
+        self.assertEqual(database.execute("SELECT count(*) FROM revisions WHERE document_id=?", (document_id,)).fetchone()[0], 3)
+
+        # A conflicting history record must produce an actionable error and preserve the CV.
+        with database:
+            database.execute("INSERT INTO revisions VALUES (?,?,?,?)", (document_id, 4, row[1], date))
+        for response in (live(update(3, ("summary", "Must roll back")))[1],
+                         live(create(3, tags=["must-roll-back"]))[1]):
+            self.assertTrue(response["isError"])
+            self.assertIn("HISTORY_CONFLICT", response["content"][0]["text"])
+        self.assertEqual(database.execute("SELECT revision, body FROM documents WHERE id=?", (document_id,)).fetchone(), row)
+        with database:
+            database.execute("DELETE FROM revisions WHERE document_id=? AND revision=4", (document_id,))
+            database.execute("UPDATE documents SET revision=4 WHERE id=?", (document_id,))
+        inconsistent = live(call("cv_index"))[1]
+        self.assertTrue(inconsistent["isError"])
+        self.assertIn("REVISION_METADATA_CONFLICT", inconsistent["content"][0]["text"])
+        with database:
+            database.execute("UPDATE documents SET revision=3 WHERE id=?", (document_id,))
+
         with database:
             database.execute("DELETE FROM mcp_edit_grants")
         self.assertTrue(live(call("cv_index"))[1]["isError"])
-        self.assertTrue(live(update(2, ("summary", "Revocado")))[1]["isError"])
+        self.assertTrue(live(update(3, ("summary", "Revocado")))[1]["isError"])
+        self.assertTrue(live(create(3, tags=["revoked"]))[1]["isError"])
 
 
 if __name__ == "__main__":

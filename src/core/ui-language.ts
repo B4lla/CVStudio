@@ -2,11 +2,12 @@ export type UiLanguage='es'|'en';
 export const parseUiLanguage=(raw:unknown):UiLanguage=>raw==='en'?'en':'es';
 /** Unknown messages retain their source text until a translation is added. */
 export const english:Record<string,string>={
+ 'Para crear un CV vacío, guárdalo y activa la edición. Reinicia Codex tras actualizar la aplicación y comprueba que tools/list incluye cv_create.':'To build an empty CV, save it and enable editing. Restart Codex after updating the app and check that tools/list includes cv_create.',
  'Modo MCP':'MCP mode','Solo lectura':'Read only','Edición directa':'Direct editing',
  'No se pudo consultar la conexión de edición.':'Could not check the editing connection.',
  'Conexión de edición activada.':'Editing connection enabled.','Conexión de edición revocada.':'Editing connection revoked.',
  'No se pudo cambiar la conexión. Comprueba que el CV esté guardado y sin conflictos.':'Could not change the connection. Save the CV and resolve any conflicts first.',
- 'El asistente podrá leer el contenido profesional visible en ATS y guardar cambios de redacción en este CV. Cada cambio crea una revisión en el historial.':'The assistant can read ATS-visible professional content and save wording changes to this CV. Each update creates a revision in the history.',
+ 'El asistente podrá crear secciones, entradas, datos personales y una fotografía, completar campos vacíos y guardar cambios de redacción en este CV. No podrá leer datos personales privados ni referencias. Cada operación guardada crea una revisión.':'The assistant can create sections, entries, personal details and a photo, fill empty fields and save wording changes in this CV. It cannot read private personal details or references. Each saved operation creates a revision.',
  'Claude y otros clientes (JSON)':'Claude and other clients (JSON)','Revocar edición':'Revoke editing',
  'Guarda este CV para activar la edición por MCP.':'Save this CV to enable MCP editing.',
  'Activar edición para este CV':'Enable editing for this CV','Se han cargado los cambios guardados por MCP.':'Saved MCP changes loaded.',

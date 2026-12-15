@@ -1,5 +1,5 @@
 //! A revocable local MCP connection to one saved CV.
-use crate::{error, mcp, save_in_tx, validate_id, validation, Db};
+use crate::{error, mcp, mcp_create, save_in_tx_detailed, validate_id, validation, Db};
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 const DISCONNECTED: &str = "The CV Studio editing connection is inactive";
 const STORAGE: &str = "CV Studio database could not be accessed";
-const STALE: &str = "The saved revision changed. Read the current CV before retrying";
+const STALE: &str = "REVISION_CONFLICT: the saved revision changed; call cv_index for the current revision before retrying. The connection does not need to be recreated";
 
 #[derive(Serialize)]
 pub(crate) struct EditConnection {
@@ -207,6 +207,13 @@ impl Live {
             .map_err(|_| STORAGE)?;
         conn.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;")
             .map_err(|_| STORAGE)?;
+        let schema: usize = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(|_| STORAGE)?;
+        if schema < crate::MIGRATIONS.len() {
+            return Err("DATABASE_UPGRADE_REQUIRED: open the updated CV Studio desktop application once, then authorize editing again");
+        }
+        if schema > crate::MIGRATIONS.len() {
+            return Err("SERVER_UPGRADE_REQUIRED: this executable is older than the CV Studio database; restart the client with the current executable");
+        }
         Ok(Self {
             conn,
             grant: grant.to_string(),
@@ -215,17 +222,21 @@ impl Live {
     }
 
     fn document(tx: &Transaction<'_>, grant: &str, verifier: &str) -> Result<Value, &'static str> {
-        let raw: Option<String> = tx
+        let raw: Option<(String, i64, String)> = tx
             .query_row(
-                "SELECT d.body FROM mcp_edit_grants g JOIN documents d ON d.id=g.document_id
+                "SELECT d.id,d.revision,d.body FROM mcp_edit_grants g JOIN documents d ON d.id=g.document_id
              WHERE g.grant_id=?1 AND g.verifier=?2 AND d.trashed=0",
                 params![grant, verifier],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
             )
             .optional()
             .map_err(|_| STORAGE)?;
-        let document = serde_json::from_str(&raw.ok_or(DISCONNECTED)?).map_err(|_| STORAGE)?;
-        crate::validate_document(&document).map_err(|_| STORAGE)?;
+        let (id, revision, body) = raw.ok_or(DISCONNECTED)?;
+        let document = serde_json::from_str(&body).map_err(|_| "INVALID_SAVED_DOCUMENT: saved CV is not valid JSON")?;
+        let (body_id, body_revision) = crate::validate_document(&document).map_err(|_| "INVALID_SAVED_DOCUMENT: saved CV violates the schema")?;
+        if body_id != id.as_str() || body_revision != revision {
+            return Err("REVISION_METADATA_CONFLICT: saved CV metadata disagrees with the database; reopen or recover the CV in CV Studio");
+        }
         Ok(document)
     }
 
@@ -236,6 +247,20 @@ impl Live {
         let tx = self.conn.transaction().map_err(|_| STORAGE)?;
         let doc = Self::document(&tx, &self.grant, &self.verifier)?;
         query(&doc)
+    }
+
+    pub(super) fn create(&mut self, input: mcp_create::Create) -> Result<Value, &'static str> {
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|_| STORAGE)?;
+        let mut doc = Self::document(&tx, &self.grant, &self.verifier)?;
+        if doc["revision"].as_i64() != Some(input.revision) { return Err(STALE); }
+        let dirty: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM drafts WHERE document_id=?1)",
+            [doc["id"].as_str()], |row| row.get(0)).map_err(|_| STORAGE)?;
+        if dirty { return Err("Save the draft in CV Studio before applying AI changes"); }
+        let mut result = mcp_create::apply(&mut doc, input)?;
+        let doc = save_in_tx_detailed(&tx, doc).map_err(|e| e.mcp_message())?;
+        tx.commit().map_err(|_| STORAGE)?;
+        result["revision"] = doc["revision"].clone();
+        Ok(result)
     }
 
     pub(super) fn update(&mut self, patch: Patch) -> Result<Value, &'static str> {
@@ -273,8 +298,8 @@ impl Live {
         if updated == 0 {
             return Ok(json!({"revision":patch.revision,"updated":0}));
         }
-        let doc = save_in_tx(&tx, doc)
-            .map_err(|_| "The proposed revision is invalid or could not be saved")?;
+        let doc = save_in_tx_detailed(&tx, doc)
+            .map_err(|e| e.mcp_message())?;
         tx.commit().map_err(|_| STORAGE)?;
         Ok(json!({"revision":doc["revision"],"updated":updated}))
     }
@@ -321,7 +346,7 @@ fn valid_text(value: &Value) -> bool {
 }
 
 fn apply(doc: &mut Value, change: Change) -> Result<bool, &'static str> {
-    let invalid = "The target is not an editable, ATS-visible text field";
+    let invalid = "The target is not an editable, ATS-visible text field. Use cv_create to create sections, entries or other fields";
     let field = change.target.rsplit(':').next().unwrap_or_default();
     let valid = if matches!(field, "achievements" | "responsibilities" | "bullets") {
         change
@@ -392,12 +417,12 @@ pub(super) fn index(doc: &Value, offset: usize, page_size: usize) -> Result<Valu
         .take(page_size)
         .map(|(index, title)| {
             let title: String = title.chars().take(80).collect();
-            json!({"id":index+1,"title":title})
+            if index == 0 { json!({"id":index+1,"title":title}) } else { json!({"id":index+1,"title":title,"sectionId":sections[index-1]["id"],"kind":sections[index-1]["kind"]}) }
         })
         .collect();
     let end = offset + page.len();
     Ok(
-        json!({"locale":doc["locale"],"revision":doc["revision"],"sections":page,"next":(end<count).then_some(end)}),
+        json!({"locale":doc["locale"],"revision":doc["revision"],"sections":page,"next":(end<count).then_some(end),"mode":"edit","creationAvailable":true,"serverVersion":env!("CARGO_PKG_VERSION"),"hasProfessionalSections":count>1}),
     )
 }
 
@@ -437,6 +462,7 @@ pub(super) fn section_text(doc: &Value, section: usize) -> Result<(String, Strin
         .filter(|entry| visible(&entry["visibility"]))
     {
         let id = entry["id"].as_str().unwrap_or_default();
+        lines.push(format!("entryId: {id}"));
         for field in [
             "position",
             "company",
