@@ -5,7 +5,7 @@
 
 **CV Studio es una aplicación de escritorio para crear currículums, mantener tus datos en el equipo y exportarlos en formatos con propósitos distintos.** Incluye una plantilla visual de dos columnas, una salida lineal para lectura ATS y una exportación Europass con datos Candidate XML adjuntos.
 
-[Descargar para Windows](https://github.com/B4lla/CVStudio/releases/download/v0.12.0/CV%20Studio_0.12.0_x64-setup.exe) · [Ver todas las versiones](https://github.com/B4lla/CVStudio/releases) · [Guía de uso](DOCUMENTACION.html)
+[Descargar para Windows](https://github.com/B4lla/CVStudio/releases/latest) · [Ver todas las versiones](https://github.com/B4lla/CVStudio/releases) · [Guía de uso](DOCUMENTACION.html)
 
 ## Qué hace
 
@@ -105,6 +105,10 @@ npm run build:windows
 ```
 
 El archivo NSIS se genera en `src-tauri/target/release/bundle/nsis/`. Para incluir el instalador de WebView2 en el paquete, usa `npm run build:windows:offline`.
+
+### CI/CD y publicaciones
+
+GitHub Actions compila automáticamente el instalador Windows x64 en cada cambio de `main`, y lo publica con su checksum SHA-256 en Releases. Las pull requests compilan sin publicar. Una etiqueta `vX.Y.Z` que coincida con la versión de `package.json` y `src-tauri/tauri.conf.json` publica una versión con esa etiqueta; las compilaciones de `main` usan etiquetas únicas `vX.Y.Z-build.<id>`. También se puede lanzar manualmente el workflow **Windows CI/CD** desde Actions.
 
 ## Documentación
 
