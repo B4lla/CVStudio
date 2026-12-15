@@ -11,11 +11,12 @@ type Props={
  result?:Rendered;
  updating:boolean;
  failed:boolean;
+ errorDetail?:string;
  needsName:boolean;
  onError:(message:string)=>void;
 };
 
-export function Preview({result,updating,failed,needsName,onError}:Props){
+export function Preview({result,updating,failed,errorDetail,needsName,onError}:Props){
  const {t}=useUi();
  const surface=useRef<HTMLDivElement>(null);
  const [loaded,setLoaded]=useState<{result:Rendered;doc:PDFDocumentProxy}>();
@@ -91,6 +92,7 @@ export function Preview({result,updating,failed,needsName,onError}:Props){
    <IconButton icon="text" label={t('Ver texto')} disabled={!result} aria-pressed={showText} onClick={()=>setShowText(previous=>!previous)}/>
   </div>
   <p className="previewStatus" role="status">{status}</p>
+  {failed&&errorDetail&&<p className="dialogHint" role="alert">{t(errorDetail)}</p>}
   <div className="previewViewport" tabIndex={0} aria-label={t('Vista previa')}>
    {showText&&result&&<pre className="extracted">{result.text}</pre>}
    <div className="paper" hidden={showText} role="img" aria-label={`${t('Vista previa')} · ${painted?.page??pageNumber}`} ref={surface}/>

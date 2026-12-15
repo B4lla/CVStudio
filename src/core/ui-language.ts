@@ -2,6 +2,10 @@ export type UiLanguage='es'|'en';
 export const parseUiLanguage=(raw:unknown):UiLanguage=>raw==='en'?'en':'es';
 /** Unknown messages retain their source text until a translation is added. */
 export const english:Record<string,string>={
+ 'Exportando Europass…':'Exporting Europass…',
+ 'PDF Europass descargado.':'Europass PDF downloaded.',
+ 'Exportación Europass cancelada.':'Europass export cancelled.',
+ 'El CV ha cambiado durante la generación. Vuelve a exportar.':'The CV changed during generation. Export again.',
  'Solo en Visual y Europass':'Visual and Europass only',
  'Solo en ATS':'ATS only',
  'No aparece en los PDF: revisa contenido, visibilidad o permisos.':'Not in the PDFs: check content, visibility or permissions.',

@@ -133,3 +133,6 @@ La compatibilidad XML de proyectos y certificados se conserva como `Others`, un 
 
 #### Inspección MCP de campos y visibilidad
 `cv_inspect` (solo conexión de edición) indica qué campos personales están rellenados sin revelar sus valores privados. Con `sectionId` lista los elementos compartidos, con `entryId` sus campos y salidas previstas, y con `field` devuelve el valor profesional tipado o fragmentos JSON paginados. Se excluyen referencias, contenido oculto en ATS y parámetros de URLs potencialmente privados. `cv_create` devuelve las salidas previstas de cada entrada nueva, admite completar componentes de fechas sin reemplazar los existentes y puede añadir el nombre estructurado si coincide con el nombre completo. Los valores no vacíos se mantienen protegidos frente a sobrescrituras.
+
+#### Exportación Europass
+El botón genera el PDF bajo demanda si no hay una vista previa actual; reutiliza la generación en curso, no exporta revisiones obsoletas y muestra errores concretos. El guardado usa publicación atómica mediante enlace duro cuando está disponible y creación exclusiva como alternativa para carpetas sin soporte de enlaces duros, sin sobrescribir archivos. Cancelar el diálogo no se considera un error.
