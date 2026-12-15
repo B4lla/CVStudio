@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
+import {project} from '../core/projection';
 import type {DragEvent,ReactNode} from 'react';
 import {bulkVisibility,moveEntry,moveSection,removeEntries,removeSection} from '../core/organization';
 import {arrayFields,catalog,fieldLabels,kinds} from '../core/catalog';
@@ -88,12 +89,12 @@ function VisibilityOptions({value,onChange,includeEnabled=true}:{value:Visibilit
 }
 
 type SectionProps={
- section:Section;openEntry:string;onOpenEntry:(id:string,focus?:boolean)=>void;onChange:(section:Section)=>void;
+ section:Section;visibleVisual:ReadonlySet<string>;visibleAts:ReadonlySet<string>;openEntry:string;onOpenEntry:(id:string,focus?:boolean)=>void;onChange:(section:Section)=>void;
  remove:()=>void;removeSelected:(ids:string[])=>void;move:(direction:number)=>void;dropSection:(id:string)=>void;
  first:boolean;last:boolean;manualBreaks:string[];toggleBreak:(id:string)=>void;canAdd:boolean;
 };
 
-function SectionEditor({section,openEntry,onOpenEntry,onChange,remove,removeSelected,move,dropSection,first,last,manualBreaks,toggleBreak,canAdd}:SectionProps){
+function SectionEditor({section,visibleVisual,visibleAts,openEntry,onOpenEntry,onChange,remove,removeSelected,move,dropSection,first,last,manualBreaks,toggleBreak,canAdd}:SectionProps){
  const {t,lang}=useUi();
  const [settings,setSettings]=useState<string>();
  const [selecting,setSelecting]=useState(false);
@@ -138,6 +139,10 @@ function SectionEditor({section,openEntry,onOpenEntry,onChange,remove,removeSele
   </div>}
   {entries.length===0&&<button className="quiet addEmptyEntry" disabled={sectionLimit} onClick={()=>append(newEntry(section.kind,nextOrder()))}><Icon name="plus"/>{t('Añadir elemento')}</button>}
   {entries.map((entry,index)=>{
+   const visual=visibleVisual.has(entry.id),ats=visibleAts.has(entry.id);
+   const fields=fieldsOf(entry);
+   const populated=Object.values(fields).some(value=>typeof value==='string'?!!value.trim():Array.isArray(value)?value.some(v=>typeof v==='string'&&!!v.trim()):value!==null&&value!==undefined&&value!==false);
+   const omitted=populated&&(!visual||!ats);
    const expanded=entry.id===openEntry, contentId=`entry-fields-${entry.id}`;
    return <div className="cvEntry" key={entry.id} onDragOver={event=>{if(event.dataTransfer.types.includes(entryType))event.preventDefault();}}
     onDrop={event=>{const source=event.dataTransfer.getData(entryType);if(source){event.preventDefault();event.stopPropagation();onChange(moveEntry(section,source,entry.id));}}}>
@@ -149,6 +154,7 @@ function SectionEditor({section,openEntry,onOpenEntry,onChange,remove,removeSele
      </button>
      <IconButton icon="settings" label={`${t('Ajustes de elemento')} · ${entryTitle(entry,index)}`} onClick={()=>setSettings(entry.id)}/>
     </div>
+    {omitted&&<small className="dialogHint">{t(visual?'Solo en Visual y Europass':ats?'Solo en ATS':'No aparece en los PDF: revisa contenido, visibilidad o permisos.')}</small>}
     <div id={contentId} className="cvEntryBody" hidden={!expanded}><EntryForm entry={entry} onChange={changeEntry}/></div>
    </div>;
   })}
@@ -212,6 +218,10 @@ export function Editor({cv,dirty,onChange,photo,settings}:{cv:CvDocument;dirty:b
  const [focusEntry,setFocusEntry]=useState('');
  const personal=cv.personal;
  const sections=sortedSections(cv);
+ const visibleIds=useMemo(()=>({
+  visual:new Set(project(cv,'visual').sections.flatMap(s=>s.blocks.map(b=>b.id))),
+  ats:new Set(project(cv,'ats').sections.flatMap(s=>s.blocks.map(b=>b.id))),
+ }),[cv]);
  const canAdd=sections.reduce((count,section)=>count+section.entries.length,0)<1000;
  const patch=(value:Partial<CvDocument>)=>onChange({...cv,...value});
  const patchPersonal=(value:Partial<CvDocument['personal']>)=>patch({personal:{...personal,...value}});
@@ -249,7 +259,7 @@ export function Editor({cv,dirty,onChange,photo,settings}:{cv:CvDocument;dirty:b
   </section>
   <section className="editorBlock">
    <header><h2>{t('Secciones')}</h2><button className="primary" disabled={sections.length>=100} onClick={()=>setDialog('new')}><Icon name="plus"/>{t('Añadir sección')}</button></header>
-   {sections.map((section,index)=><SectionEditor key={section.id} section={section} openEntry={openEntry} onOpenEntry={open}
+   {sections.map((section,index)=><SectionEditor key={section.id} section={section} visibleVisual={visibleIds.visual} visibleAts={visibleIds.ats} openEntry={openEntry} onOpenEntry={open}
     first={index===0} last={index===sections.length-1} canAdd={canAdd}
     onChange={next=>patch({sections:cv.sections.map(item=>item.id===next.id?next:item)})}
     move={direction=>patch({sections:reorder(sections,index,index+direction)})} dropSection={source=>onChange(moveSection(cv,source,section.id))}

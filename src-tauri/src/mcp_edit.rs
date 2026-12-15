@@ -422,7 +422,7 @@ pub(super) fn index(doc: &Value, offset: usize, page_size: usize) -> Result<Valu
         .collect();
     let end = offset + page.len();
     Ok(
-        json!({"locale":doc["locale"],"revision":doc["revision"],"sections":page,"next":(end<count).then_some(end),"mode":"edit","creationAvailable":true,"serverVersion":env!("CARGO_PKG_VERSION"),"hasProfessionalSections":count>1}),
+        json!({"locale":doc["locale"],"revision":doc["revision"],"sections":page,"next":(end<count).then_some(end),"mode":"edit","creationAvailable":true,"inspectionAvailable":true,"serverVersion":env!("CARGO_PKG_VERSION"),"hasProfessionalSections":count>1}),
     )
 }
 
@@ -477,6 +477,10 @@ pub(super) fn section_text(doc: &Value, section: usize) -> Result<(String, Strin
             "modality",
             "duration",
             "certificate",
+            "location",
+            "credentialId",
+            "grade",
+            "eqfLevel",
         ] {
             if visible(&entry["fieldVisibility"][field]) {
                 text_line(&mut lines, field, &entry["fields"][field]);
@@ -515,4 +519,82 @@ pub(super) fn section_text(doc: &Value, section: usize) -> Result<(String, Strin
         lines.push(String::new());
     }
     Ok((title, lines.join("\n")))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all="camelCase")]
+pub(super) struct InspectArgs {
+    section_id: Option<String>,
+    entry_id: Option<String>,
+    field: Option<String>,
+    revision: Option<i64>,
+    #[serde(default)]
+    offset: usize,
+    limit: Option<usize>,
+}
+fn state(rule: &Value, field: &str, value: &Value) -> &'static str {
+    if !visible(rule) { "notShared" }
+    else if mcp_create::has_content(field,value) { "filled" }
+    else if field == "url" && value.as_str().is_some_and(|s|!s.trim().is_empty()) { "invalidUrl" }
+    else { "empty" }
+}
+pub(super) fn inspect(doc: &Value, args: InspectArgs) -> Result<Value,&'static str> {
+    let rev=doc["revision"].as_i64().ok_or(STORAGE)?;
+    if args.revision.is_some_and(|requested|requested!=rev) {return Err(STALE);}
+    let Some(section_id)=args.section_id else {
+        if args.entry_id.is_some()||args.field.is_some()||args.offset!=0||args.limit.is_some(){return Err("Specify sectionId before entryId, field or pagination");}
+        let mut personal=serde_json::Map::new();
+        for key in ["fullName","nameParts","headline","email","phone","city","country","address","nationality","workPermit"] {
+            personal.insert(key.into(),json!(state(&doc["personal"]["fieldVisibility"][key],key,&doc["personal"][key])));
+        }
+        let link_count=doc["personal"]["links"].as_array().into_iter().flatten()
+            .filter(|l|l["visible"]==true&&l["ats"]!=false).count();
+        return Ok(json!({"revision":rev,"personalFields":personal,
+            "summary":state(&doc["summaryVisibility"],"summary",&doc["summary"]),
+            "photo":if doc.get("photo").is_none(){"empty"}else if doc["photo"]["visible"]==true{"filled"}else{"notShared"},
+            "sharedLinkCount":link_count,"privateValuesRedacted":true}));
+    };
+    let section=sections(doc).into_iter().find(|s|s["id"]==section_id).ok_or("Section not shared or not found")?;
+    let kind=section["kind"].as_str().ok_or(STORAGE)?;
+    let fields=validation::fields(kind);
+    let mut entries:Vec<_>=section["entries"].as_array().into_iter().flatten().filter(|e|visible(&e["visibility"])).collect();
+    entries.sort_by_key(|e|e["order"].as_u64().unwrap_or_default());
+    if let Some(entry_id)=args.entry_id {
+        let entry=entries.into_iter().find(|e|e["id"]==entry_id).ok_or("Entry not shared or not found")?;
+        if let Some(field)=args.field {
+            if !fields.contains(&field.as_str()) || field=="permission"||field=="contact" {return Err("Field is not shared or not supported");}
+            let rule=&entry["fieldVisibility"][&field];
+            if !visible(rule){return Err("Field is not shared");}
+            let value=&entry["fields"][&field];
+            if field=="url"&&value.as_str().is_some_and(|s|s.contains('?')||s.contains('#')||!mcp_create::has_content("url",value)){
+                return Ok(json!({"revision":rev,"entryId":entry_id,"field":field,"state":"redacted","reason":"URL is invalid or contains query or fragment; inspect it in CV Studio"}));
+            }
+            let limit=args.limit.unwrap_or(1200);
+            if !(1..=2400).contains(&limit){return Err("Field limit must be between 1 and 2400 characters");}
+            let serialized=value.to_string();let size=serialized.chars().count();
+            if args.offset>size{return Err("Offset is outside the field");}
+            if args.offset==0&&size<=limit {
+                return Ok(json!({"revision":rev,"entryId":entry_id,"field":field,"state":state(rule,&field,value),"value":value,"next":null}));
+            }
+            let end=size.min(args.offset+limit);
+            let fragment:String=serialized.chars().skip(args.offset).take(end-args.offset).collect();
+            return Ok(json!({"revision":rev,"entryId":entry_id,"field":field,"state":state(rule,&field,value),"jsonFragment":fragment,"next":(end<size).then_some(end)}));
+        }
+        if args.offset!=0||args.limit.is_some(){return Err("Entry metadata does not support pagination; select a field");}
+        let statuses:serde_json::Map<String,Value>=fields.iter().filter(|&&key|key!="permission"&&key!="contact")
+            .map(|&key|(key.into(),json!(state(&entry["fieldVisibility"][key],key,&entry["fields"][key])))).collect();
+        return Ok(json!({"revision":rev,"sectionId":section_id,"entryId":entry_id,"kind":kind,
+            "fields":statuses,"outputs":{"visual":mcp_create::entry_output(&section["visibility"],entry,"visual"),
+            "europass":mcp_create::entry_output(&section["visibility"],entry,"visual"),
+            "ats":mcp_create::entry_output(&section["visibility"],entry,"ats")}}));
+    }
+    if args.field.is_some(){return Err("Specify entryId before field");}
+    let limit=args.limit.unwrap_or(10);
+    if !(1..=20).contains(&limit)||args.offset>entries.len(){return Err("Invalid entry pagination");}
+    let end=entries.len().min(args.offset+limit);
+    let page:Vec<_>=entries[args.offset..end].iter().map(|e|json!({
+        "entryId":e["id"],"outputs":{"visual":mcp_create::entry_output(&section["visibility"],e,"visual"),
+        "europass":mcp_create::entry_output(&section["visibility"],e,"visual"),"ats":mcp_create::entry_output(&section["visibility"],e,"ats")}
+    })).collect();
+    Ok(json!({"revision":rev,"sectionId":section_id,"kind":kind,"entries":page,"next":(end<entries.len()).then_some(end)}))
 }

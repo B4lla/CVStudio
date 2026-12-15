@@ -15,17 +15,24 @@ function period(d:DateRange|undefined,work:boolean){if(!d)return '';return wrap(
 export type EuropassXml={xml:string;warnings:string[]};
 /** Experimental Candidate XML based on observed importer conventions. Not a certified Europass export. */
 export function buildEuropassXml(cv:CvDocument,design?:'europass'):EuropassXml{
- const clean=exportedVisibleDocument(cv),p=clean.personal,projection=project(clean,'visual'),warnings:string[]=[];
+ const clean=exportedVisibleDocument(cv),p=clean.personal,projection=project(clean,'visual',design),warnings:string[]=[];
  const words=p.fullName.trim().split(/\s+/u);const guessedGiven=words.shift()??'',guessedFamily=words.join(' ');const explicit=p.nameParts&&p.nameParts.given.trim()&&p.nameParts.family.trim();const given=explicit?p.nameParts!.given.trim():guessedGiven,family=explicit?p.nameParts!.family.trim():guessedFamily;
  if(!given)throw new Error('Name required for Candidate XML');
  warnings.push('XML Europass experimental: la aceptación del editor oficial aún no está verificada.');if(!explicit)warnings.push('Revisa la separación de nombre y apellidos en el editor oficial.');
  const personName=wrap('PersonName',el('oa:GivenName',given)+el('hr:FamilyName',family));
  const email=p.email?wrap('Communication',el('ChannelCode','Email')+el('oa:URI',p.email)):'';
  const web=p.links.map(l=>wrap('Communication',el('ChannelCode','Web')+el('oa:URI',l.url))).join('');
- const work:string[]=[],education:string[]=[],others:string[]=[],order:string[]=[],motherTongues:string[]=[],skillGroups:string[]=[];
+ const work:string[]=[],education:string[]=[],others:string[]=[],order:string[]=['personal-information'],motherTongues:string[]=[],skillGroups:string[]=[];
  const digitalSkills=new Set<string>();
  const addOrder=(s:string)=>{if(!order.includes(s))order.push(s);};
- const addOther=(section:string,title:string,desc:string,d?:DateRange,links:string[]=[])=>{const dates=d?wrap('Date',date('StartDate',dateInput(d.start))+(d.current?'':date('EndDate',dateInput(d.end)))):'';others.push(wrap('Others',el('Title',section)+wrap('Other',el('Title',title||section)+dates+el('Description',rich(desc))+links.map(l=>el('Link',l)).join(''))));};
+ // One Others wrapper per entry: repeated section titles allow importers to merge entries.
+ // The current Candidate format has no publicly verified native importer mapping for projects or certificates.
+ const addOther=(section:string,title:string,desc:string,d?:DateRange,links:string[]=[])=>{
+  const dates=d?wrap('Date',date('StartDate',dateInput(d.start))+(d.current?'':date('EndDate',dateInput(d.end)))):'';
+  const ongoing=d?.current?(clean.locale==='es-ES'?'Actualidad':'Present'):'';
+  const body=[ongoing,desc].filter(Boolean).join('\n');
+  others.push(wrap('Others',el('Title',section)+wrap('Other',el('Title',title||section)+dates+el('Description',rich(body))+links.map(l=>el('Link',l)).join(''))));
+ };
  const text=(v:unknown)=>typeof v==='string'?v:'';
  const dialCountries:Record<string,string>={'34':'es','351':'pt','33':'fr','49':'de','44':'gb','39':'it','31':'nl','32':'be','41':'ch','43':'at','353':'ie','48':'pl','45':'dk','46':'se','47':'no','358':'fi','30':'gr','420':'cz','421':'sk','40':'ro','36':'hu','52':'mx','54':'ar','56':'cl','57':'co','51':'pe'};
  const normalize=(value:string)=>value.trim().normalize('NFC').toLocaleLowerCase('en');

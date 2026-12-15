@@ -5,7 +5,7 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
@@ -57,8 +57,18 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 
+      - name: Test CV projections and all layouts
+        run: npm run test:core
+
+      - name: Test generated PDF content with real fonts
+        run: node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/section-pdf.test.mjs
+
       - name: Build Tauri NSIS installer
         run: npm run build:windows -- --target x86_64-pc-windows-msvc
+
+      - name: Test native Europass saving
+        working-directory: src-tauri
+        run: cargo test --locked europass_file_tests --target x86_64-pc-windows-msvc
 
       - name: Test MCP creation and revision protection
         shell: pwsh

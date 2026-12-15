@@ -66,6 +66,71 @@ pub(crate) async fn write_europass(app:AppHandle,name:String,bytes:Vec<u8>)->Res
  }
  if bytes.len()>25*1024*1024||!bytes.starts_with(b"%PDF-"){return Err("PDF inválido o demasiado grande".into());}
  let Some(path)=app.dialog().file().set_title("Guardar Europass / Save Europass").set_file_name(name).add_filter("PDF",&["pdf"]).blocking_save_file() else{return Ok(false)};
- let path=path.into_path().map_err(error)?.into_os_string().into_string().map_err(|_|"Ruta no representable".to_string())?;
- super::write_new_file(&path,&bytes,"pdf")?;Ok(true)
+ let mut path=path.into_path().map_err(error)?;
+ if path.extension().is_none(){path.set_extension("pdf");}
+ write_europass_file(&path,&bytes)?;Ok(true)
+}
+
+// Preserve no-overwrite semantics even on FAT/exFAT/network folders which do
+// not support hard links. Prefer atomic publication where the FS supports it.
+fn write_europass_file(path:&std::path::Path,bytes:&[u8])->Result<(),String>{
+ use std::{fs::{self,OpenOptions},io::{self,Write}};
+ if !path.is_absolute()||!path.extension().and_then(|s|s.to_str()).is_some_and(|s|s.eq_ignore_ascii_case("pdf")){
+  return Err("Selecciona una ruta de archivo .pdf válida".into());
+ }
+ if bytes.len()>25*1024*1024||!bytes.starts_with(b"%PDF-"){return Err("PDF inválido o demasiado grande".into());}
+ let dir=fs::canonicalize(path.parent().ok_or("Carpeta inválida")?).map_err(|e|format!("No se puede acceder a la carpeta: {e}"))?;
+ let target=dir.join(path.file_name().ok_or("Nombre de archivo inválido")?);
+ let temp=dir.join(format!(".cvstudio-{}.tmp",uuid::Uuid::new_v4()));
+ let mut file=OpenOptions::new().create_new(true).write(true).open(&temp).map_err(|e|format!("No se puede crear el PDF temporal: {e}"))?;
+ let prepared=file.write_all(bytes).and_then(|_|file.sync_all());drop(file);
+ let result=prepared.and_then(|_|publish_pdf(&temp,&target,bytes,|source,destination|fs::hard_link(source,destination)));
+ let _=fs::remove_file(&temp);
+ result.map_err(|e|if e.kind()==io::ErrorKind::AlreadyExists{
+  "Ya existe un PDF con ese nombre. Elige otro nombre para no sobrescribirlo.".into()
+ }else{format!("No se pudo guardar Europass: {e}")})
+}
+
+fn publish_pdf(temp:&std::path::Path,target:&std::path::Path,bytes:&[u8],link:impl FnOnce(&std::path::Path,&std::path::Path)->std::io::Result<()>)->std::io::Result<()>{
+ use std::{fs::{self,OpenOptions},io::{self,Write}};
+ match link(temp,target){
+  Ok(())=>return Ok(()),
+  Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>return Err(e),
+  Err(_)=>{}
+ }
+ // create_new never replaces an existing path, including a symlink.
+ let mut destination=OpenOptions::new().write(true).create_new(true).open(target)?;
+ let result=destination.write_all(bytes).and_then(|_|destination.sync_all());drop(destination);
+ if result.is_err(){let _=fs::remove_file(target);}
+ result
+}
+
+#[cfg(test)]
+mod europass_file_tests{
+ use super::*;
+ use std::{fs,io};
+ #[test]
+ fn export_without_hard_links_and_no_overwrite(){
+  let dir=std::env::temp_dir().join(format!("cvstudio-euro-{}",uuid::Uuid::new_v4()));
+  fs::create_dir(&dir).unwrap();
+  let temp=dir.join("tmp");let target=dir.join("CV.pdf");let data=b"%PDF-1.7\\nexample";
+  fs::write(&temp,data).unwrap();
+  let unsupported=|_:&std::path::Path,_:&std::path::Path|Err(io::Error::from(io::ErrorKind::Unsupported));
+  publish_pdf(&temp,&target,data,unsupported).unwrap();
+  assert_eq!(fs::read(&target).unwrap(),data);
+  assert_eq!(publish_pdf(&temp,&target,b"replacement",unsupported).unwrap_err().kind(),io::ErrorKind::AlreadyExists);
+  assert_eq!(fs::read(&target).unwrap(),data);
+  fs::remove_dir_all(&dir).unwrap();
+ }
+ #[test]
+ fn export_validates_extension_and_refuses_existing_file(){
+  let dir=std::env::temp_dir().join(format!("cvstudio-euro-{}",uuid::Uuid::new_v4()));fs::create_dir(&dir).unwrap();
+  let target=dir.join("CV.pdf");let data=b"%PDF-1.7\\nexample";
+  assert!(write_europass_file(&dir.join("CV.txt"),data).is_err());
+  assert!(write_europass_file(&target,b"invalid").is_err());
+  write_europass_file(&target,data).unwrap();
+  assert!(write_europass_file(&target,b"%PDF-other").is_err());
+  assert_eq!(fs::read(&target).unwrap(),data);
+  fs::remove_dir_all(&dir).unwrap();
+ }
 }
