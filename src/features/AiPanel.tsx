@@ -12,7 +12,7 @@ export function AiPanel({cv,dirty}:{cv:CvDocument;dirty:boolean}){
  const {t}=useUi();
  const [selection,setSelection]=useState(0);
  const [connection,setConnection]=useState<Connection>();
- const [editConnection,setEditConnection]=useState<Connection>();
+ const [editConnection,setEditConnection]=useState<{cvId:string;connection:Connection}>();
  const [mode,setMode]=useState<'share'|'edit'>('share');
  const [checking,setChecking]=useState(false);
  const [client,setClient]=useState<'codex'|'json'>('codex');
@@ -23,7 +23,7 @@ export function AiPanel({cv,dirty}:{cv:CvDocument;dirty:boolean}){
  const sections=selection<0?context.sections:context.sections.slice(selection,selection+1);
  const selected={...context,sections};
  const {full,copy}=formatAiContext(selected);
- const active=mode==='edit'?editConnection:connection;
+ const active=mode==='edit'?(editConnection?.cvId===cv.id&&!checking?editConnection.connection:undefined):connection;
  const server=mode==='edit'?'cvstudio_edit':'cvstudio';
  const config=active?(client==='codex'?
   `[mcp_servers.${server}]\ncommand = ${JSON.stringify(active.command)}\nargs = ${JSON.stringify(active.args)}`:
@@ -33,8 +33,9 @@ export function AiPanel({cv,dirty}:{cv:CvDocument;dirty:boolean}){
   if(mode!=='edit'||!native())return;
   let cancelled=false;
   setChecking(true);
+  setEditConnection(undefined);
   void invoke<Connection|null>('edit_connection',{id:cv.id}).then(result=>{
-   if(!cancelled)setEditConnection(result??undefined);
+   if(!cancelled)setEditConnection(result?{cvId:cv.id,connection:result}:undefined);
   }).catch(()=>{if(!cancelled)setError(t('No se pudo consultar la conexión de edición.'));})
    .finally(()=>{if(!cancelled)setChecking(false);});
   return ()=>{cancelled=true;};
@@ -61,7 +62,7 @@ export function AiPanel({cv,dirty}:{cv:CvDocument;dirty:boolean}){
   try{
    if(enable){
     const result=await invoke<Connection>('start_edit',{id:cv.id,revision:cv.revision});
-    setEditConnection(result);
+    setEditConnection({cvId:cv.id,connection:result});
     setNotice(t('Conexión de edición activada.'));
    }else{
     await invoke('stop_edit',{id:cv.id});
@@ -77,6 +78,7 @@ export function AiPanel({cv,dirty}:{cv:CvDocument;dirty:boolean}){
    <button disabled={saving} aria-pressed={mode==='share'} onClick={()=>{setMode('share');setNotice('');setError('');}}>{t('Solo lectura')}</button>
    <button disabled={saving} aria-pressed={mode==='edit'} onClick={()=>{if(mode==='edit')return;setChecking(true);setMode('edit');setNotice('');setError('');}}>{t('Edición directa')}</button>
   </div>}
+  {mode==='edit'&&<p className="dialogHint">{t('Para crear un CV vacío, guárdalo y activa la edición. Reinicia Codex tras actualizar la aplicación y comprueba que tools/list incluye cv_create.')}</p>}
   <p>{t(mode==='edit'?
    'El asistente podrá crear secciones, entradas, datos personales y una fotografía, completar campos vacíos y guardar cambios de redacción en este CV. No podrá leer datos personales privados ni referencias. Cada operación guardada crea una revisión.':
    'Elige qué texto profesional compartir. Los datos de contacto, la foto y las referencias quedan fuera. Revisa si el texto libre incluye datos que prefieres reservar.')}</p>

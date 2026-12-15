@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 const DISCONNECTED: &str = "The CV Studio editing connection is inactive";
 const STORAGE: &str = "CV Studio database could not be accessed";
-const STALE: &str = "The saved revision changed. Read the current CV before retrying";
+const STALE: &str = "REVISION_CONFLICT: the saved revision changed; call cv_index for the current revision before retrying. The connection does not need to be recreated";
 
 #[derive(Serialize)]
 pub(crate) struct EditConnection {
@@ -207,6 +207,13 @@ impl Live {
             .map_err(|_| STORAGE)?;
         conn.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;")
             .map_err(|_| STORAGE)?;
+        let schema: usize = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(|_| STORAGE)?;
+        if schema < crate::MIGRATIONS.len() {
+            return Err("DATABASE_UPGRADE_REQUIRED: open the updated CV Studio desktop application once, then authorize editing again");
+        }
+        if schema > crate::MIGRATIONS.len() {
+            return Err("SERVER_UPGRADE_REQUIRED: this executable is older than the CV Studio database; restart the client with the current executable");
+        }
         Ok(Self {
             conn,
             grant: grant.to_string(),
@@ -339,7 +346,7 @@ fn valid_text(value: &Value) -> bool {
 }
 
 fn apply(doc: &mut Value, change: Change) -> Result<bool, &'static str> {
-    let invalid = "The target is not an editable, ATS-visible text field";
+    let invalid = "The target is not an editable, ATS-visible text field. Use cv_create to create sections, entries or other fields";
     let field = change.target.rsplit(':').next().unwrap_or_default();
     let valid = if matches!(field, "achievements" | "responsibilities" | "bullets") {
         change
@@ -415,7 +422,7 @@ pub(super) fn index(doc: &Value, offset: usize, page_size: usize) -> Result<Valu
         .collect();
     let end = offset + page.len();
     Ok(
-        json!({"locale":doc["locale"],"revision":doc["revision"],"sections":page,"next":(end<count).then_some(end)}),
+        json!({"locale":doc["locale"],"revision":doc["revision"],"sections":page,"next":(end<count).then_some(end),"mode":"edit","creationAvailable":true,"serverVersion":env!("CARGO_PKG_VERSION"),"hasProfessionalSections":count>1}),
     )
 }
 

@@ -265,7 +265,7 @@ export function Editor({cv,dirty,onChange,photo,settings}:{cv:CvDocument;dirty:b
    </details>
   </ControlDialog>}
   {dialog==='document'&&<ControlDialog title={t('Ajustes del CV')} close={close} closeLabel={t('Cerrar')}>{settings}</ControlDialog>}
-  {dialog==='ai'&&<ControlDialog title={t('Compartir con IA')} close={close} closeLabel={t('Cerrar')}><AiPanel cv={cv} dirty={dirty}/></ControlDialog>}
+  {dialog==='ai'&&<ControlDialog title={t('Compartir con IA')} close={close} closeLabel={t('Cerrar')}><AiPanel key={cv.id} cv={cv} dirty={dirty}/></ControlDialog>}
   {dialog==='photo'&&<ControlDialog title={t('Fotografía')} close={close} closeLabel={t('Cerrar')}>{photo}</ControlDialog>}
   {dialog==='summary'&&<ControlDialog title={t('Visibilidad del perfil')} close={close} closeLabel={t('Cerrar')}>
    <VisibilityOptions value={cv.summaryVisibility??{enabled:true}} onChange={summaryVisibility=>patch({summaryVisibility})}/>

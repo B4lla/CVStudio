@@ -122,3 +122,6 @@ Este repositorio no incluye un archivo de licencia. La publicación del código 
 
 #### Errores de guardado MCP
 Si el servidor devuelve `REVISION_CONFLICT`, consulta `cv_index` y vuelve a intentar con la revisión actual. `INVALID_DOCUMENT` indica tipos, campos o límites del esquema incorrectos. `HISTORY_CONFLICT` o `REVISION_METADATA_CONFLICT` indican inconsistencias del almacenamiento: no se sobrescribe el historial; recupera el documento en CV Studio. `STORAGE_*` identifica la fase de guardado que falló sin revelar datos privados ni rutas locales. Un fallo revierte el lote completo.
+
+#### CV vacío y conexiones existentes
+Guarda el nuevo CV (revisión 1) y habilita la edición directa. El `.cvlink` es un token de autorización, no un bloqueo ni una instantánea del documento: puede reutilizarse durante todas sus revisiones. `cv_index` siempre consulta SQLite; si devuelve solo `profile`, crea las secciones con `cv_create`. Si `tools/list` no incluye `cv_create`, el cliente usa el servidor antiguo o una conexión de solo lectura. Cierra/reinicia Codex, abre la aplicación actualizada para migrar SQLite y copia de nuevo su configuración de edición. No borres SQLite ni el historial para corregir una revisión obsoleta.
