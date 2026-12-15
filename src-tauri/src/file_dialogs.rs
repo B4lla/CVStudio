@@ -84,7 +84,7 @@ fn write_europass_file(path:&std::path::Path,bytes:&[u8])->Result<(),String>{
  let temp=dir.join(format!(".cvstudio-{}.tmp",uuid::Uuid::new_v4()));
  let mut file=OpenOptions::new().create_new(true).write(true).open(&temp).map_err(|e|format!("No se puede crear el PDF temporal: {e}"))?;
  let prepared=file.write_all(bytes).and_then(|_|file.sync_all());drop(file);
- let result=prepared.and_then(|_|publish_pdf(&temp,&target,bytes,fs::hard_link));
+ let result=prepared.and_then(|_|publish_pdf(&temp,&target,bytes,|source,destination|fs::hard_link(source,destination)));
  let _=fs::remove_file(&temp);
  result.map_err(|e|if e.kind()==io::ErrorKind::AlreadyExists{
   "Ya existe un PDF con ese nombre. Elige otro nombre para no sobrescribirlo.".into()
