@@ -154,7 +154,43 @@ fn next_order(items: &[Value]) -> Result<u64, &'static str> {
 }
 fn blank(value: &Value) -> bool {
     value.is_null() || value.as_str().is_some_and(|s|s.trim().is_empty())
-        || value.as_array().is_some_and(|a|a.is_empty())
+        || value.as_array().is_some_and(|a|a.iter().all(blank))
+}
+pub(super) fn has_content(field: &str, value: &Value) -> bool {
+    match field {
+        "permission" => false,
+        "nameParts" => value.as_object().is_some_and(|parts|parts.values().any(|v|!blank(v))),
+        "dates" => value["current"] == true || value["start"].is_object() || value["end"].is_object(),
+        "url" => value.as_str().is_some_and(check_url),
+        _ => !blank(value),
+    }
+}
+pub(super) fn entry_output(section_rule: &Value, entry: &Value, format: &str) -> bool {
+    let shown = |rule: &Value| rule.is_null() || (rule["enabled"] == true && rule[format] != false);
+    shown(section_rule) && shown(&entry["visibility"]) &&
+        (entry["kind"] != "reference" || entry["fields"]["permission"] == true) &&
+        entry["fields"].as_object().is_some_and(|fields| fields.iter().any(|(key,value)|
+            shown(&entry["fieldVisibility"][key]) && has_content(key,value)))
+}
+fn add_dates(existing: &Value, supplied: &Value) -> Result<Value, &'static str> {
+    if !has_content("dates",existing) { return Ok(supplied.clone()); }
+    if existing["current"] != supplied["current"] { return Err(EXISTS); }
+    let mut result = existing.clone();
+    for bound in ["start","end"] {
+        if let Some(incoming) = supplied.get(bound) {
+            let incoming = incoming.as_object().ok_or(INVALID)?;
+            if result.get(bound).is_none() {
+                result[bound] = Value::Object(incoming.clone());
+            } else {
+                for (key,value) in incoming {
+                    if let Some(old) = result[bound].get(key) {
+                        if old != value { return Err(EXISTS); }
+                    } else { result[bound][key] = value.clone(); }
+                }
+            }
+        }
+    }
+    Ok(result)
 }
 fn check_fields(kind: &str, fields: &Map<String, Value>) -> Result<(), &'static str> {
     if fields.is_empty() || fields.keys().any(|k|!validation::fields(kind).contains(&k.as_str())) {
@@ -163,6 +199,11 @@ fn check_fields(kind: &str, fields: &Map<String, Value>) -> Result<(), &'static 
     if kind == "reference" && fields.get("contact").is_some_and(|v| !blank(v))
         && fields.get("permission") != Some(&Value::Bool(true)) {
         return Err("Reference contact requires explicit permission to share");
+    }
+    if let Some(url) = fields.get("url") {
+        if !blank(url) && !url.as_str().is_some_and(check_url) {
+            return Err("Supply a valid HTTP(S) entry URL without credentials");
+        }
     }
     if let Some(d) = fields.get("dates") {
         // Partial dates only conflict when their known ranges cannot overlap.
@@ -231,17 +272,32 @@ pub(super) fn apply(doc: &mut Value, input: Create) -> Result<Value, &'static st
     let mut new_entries = Vec::new();
     let mut filled = 0usize;
     let mut tags = 0usize;
-    let personal_keys: Vec<String> = input.personal.iter().filter(|(_,v)|!blank(v)).map(|(k,_)|k.clone()).collect();
-    let had_name = !blank(&doc["personal"]["fullName"]);
-    for (key,value) in input.personal {
+    let mut personal = input.personal;
+    if let Some(parts) = personal.get("nameParts") {
+        let given = parts["given"].as_str().ok_or(INVALID)?;
+        let family = parts["family"].as_str().ok_or(INVALID)?;
+        let normalize = |name: &str| name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let combined = normalize(&format!("{given} {family}"));
+        if combined.is_empty() { return Err("Structured name requires a given or family name"); }
+        let existing = doc["personal"]["fullName"].as_str().unwrap_or_default();
+        let requested = personal.get("fullName").and_then(Value::as_str).unwrap_or_default();
+        if (!existing.trim().is_empty() && normalize(existing) != combined) ||
+            (!requested.trim().is_empty() && normalize(requested) != combined) {
+            return Err("Structured name must match the existing or supplied full name");
+        }
+        if existing.trim().is_empty() && requested.trim().is_empty() {
+            personal.insert("fullName".into(),json!(combined));
+        } else if !existing.trim().is_empty() {
+            personal.remove("fullName");
+        }
+    }
+    let personal_keys: Vec<String> = personal.iter().filter(|(_,v)|!blank(v)).map(|(k,_)|k.clone()).collect();
+    for (key,value) in personal {
         if !PERSONAL.contains(&key.as_str()) && key!="nameParts" { return Err(INVALID); }
         if key!="nameParts" && !value.is_string() { return Err(INVALID); }
         if !blank(&doc["personal"][&key]) { return Err(EXISTS); }
         if key!="fullName" && key!="nameParts" && !visible(&doc["personal"]["fieldVisibility"][&key]) {
             return Err("Cannot write a hidden personal field");
-        }
-        if key=="nameParts" && had_name {
-            return Err(EXISTS);
         }
         if !blank(&value) {
             doc["personal"][&key] = value;
@@ -304,9 +360,13 @@ pub(super) fn apply(doc: &mut Value, input: Create) -> Result<Value, &'static st
             sections.last_mut().ok_or(INVALID)?
         };
         let sid=section["id"].as_str().ok_or(INVALID)?.to_owned();
+        let section_rule=section["visibility"].clone();
         let entries=section["entries"].as_array_mut().ok_or(INVALID)?;
         for entry in spec.entries {
             check_fields(&spec.kind,&entry.fields)?;
+            if !entry.fields.iter().any(|(field,value)|has_content(field,value)) {
+                return Err("Entry contains no printable content; supply at least one populated field");
+            }
             let fields=Value::Object(entry.fields);
             if entries.iter().any(|e|e["fields"]==fields) {return Err("An identical entry already exists in this section");}
             let id=Uuid::new_v4().to_string();
@@ -314,8 +374,11 @@ pub(super) fn apply(doc: &mut Value, input: Create) -> Result<Value, &'static st
             let mut value=json!({"id":id,"kind":spec.kind,"order":order,
                 "visibility":entry.visibility.unwrap_or_else(||json!({"enabled":true})),"fields":fields});
             if let Some(rules)=entry.field_visibility {value["fieldVisibility"]=rules;}
+            let visual=entry_output(&section_rule,&value,"visual");
+            let ats=entry_output(&section_rule,&value,"ats");
             entries.push(value);
-            new_entries.push(json!({"entryId":id,"sectionId":sid,"kind":spec.kind}));
+            new_entries.push(json!({"entryId":id,"sectionId":sid,"kind":spec.kind,
+                "outputs":{"visual":visual,"europass":visual,"ats":ats}}));
         }
     }
     for fill in input.fill_entries {
@@ -326,6 +389,15 @@ pub(super) fn apply(doc: &mut Value, input: Create) -> Result<Value, &'static st
             .find(|e|e["id"]==fill.entry_id && visible(&e["visibility"])).ok_or("Entry not available for creation")?;
         for (key,value) in fill.fields {
             if !visible(&entry["fieldVisibility"][&key]) {return Err("Cannot write a hidden field");}
+            if key=="dates" {
+                let merged=add_dates(&entry["fields"][&key],&value)?;
+                let check=Map::from_iter([(key.clone(),merged.clone())]);
+                check_fields(&fill.kind,&check)?;
+                if merged!=entry["fields"][&key] && has_content("dates",&merged) {
+                    entry["fields"][&key]=merged;filled+=1;
+                }
+                continue;
+            }
             if entry["fields"].get(&key).is_some() && !blank(&entry["fields"][&key]) {return Err(EXISTS);}
             if !blank(&value) {entry["fields"][&key]=value;filled+=1;}
         }

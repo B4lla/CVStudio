@@ -8,7 +8,7 @@ import {duplicateCv,newCv} from './core/model';
 import type {CvDocument,Locale} from './core/model';
 import {listCvs,saveCv,setTrash,purgeCv,listRevisions,native,listDrafts,putDraft,dropDraft,findExport,listExportIssues,dismissExportIssue,getProfile,setProfile,pruneRevisions,createRelatedVersion,promotePrimary,pruneTrash} from './storage/repository';
 import type {Row,Revision,ExportIssue} from './storage/repository';
-import {renderEuropass,renderPair,importOwnPdf,MissingEditableAttachment,recoverPdfText} from './pdf/renderer';
+import {renderEuropass,renderPair,renderVariant,importOwnPdf,MissingEditableAttachment,recoverPdfText} from './pdf/renderer';
 import type {PdfFormat,Rendered} from './pdf/renderer';
 import {Preview} from './features/Preview';
 import {ControlDialog,IconButton} from './features/Controls';
@@ -25,11 +25,11 @@ import {ReusePanel} from './features/ReusePanel';
 import {BackupPanel} from './features/BackupPanel';
 import {useBackupSchedule} from './features/useBackupSchedule';
 import type {Recovery} from './core/recovery';
-import {parseCv} from './core/schema';
+import {parseCv,validateForExport} from './core/schema';
 import './styles/app.css';
 type Pair=Awaited<ReturnType<typeof renderPair>>;
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
-function App(){const {t,lang,setLang}=useUi();const [versionSource,setVersionSource]=useState<CvDocument>();const [rows,setRows]=useState<Row[]>([]);const [profile,updateProfile]=useState<CvDocument>();const [recovery,setRecovery]=useState<Recovery>();const [backupRefresh,setBackupRefresh]=useState(0);const [cv,setCv]=useState<CvDocument>();const [saved,setSaved]=useState<CvDocument>();const [past,setPast]=useState<CvDocument[]>([]);const [future,setFuture]=useState<CvDocument[]>([]);const [pair,setPair]=useState<Pair>();const [pairKey,setPairKey]=useState<string>();const [variant,setVariant]=useState<PdfFormat>('visual');const [europass,setEuropass]=useState<{key:string;result:Rendered}>();const [europassError,setEuropassError]=useState('');const [editable,setEditable]=useState(true);const [mobilePane,setMobilePane]=useState<'editor'|'preview'>('editor');const [pdfOptions,setPdfOptions]=useState(false);const [rendering,setRendering]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [pdfError,setPdfError]=useState('');const [viewerError,setViewerError]=useState('');const [notice,setNotice]=useState('');const [history,setHistory]=useState<Revision[]>();const [revisionKeep,setRevisionKeep]=useState(30);const current=useRef(cv);current.current=cv;const dirty=!!cv&&!sameContent(cv,saved);const dirtyRef=useRef(dirty);dirtyRef.current=dirty;const closing=useRef(false);const [drafts,setDrafts]=useState<CvDocument[]>([]);const [issues,setIssues]=useState<ExportIssue[]>([]);const [auto,setAuto]=useState(()=>localStorage.getItem('cvstudio.autosave')!=='off');const [draftError,setDraftError]=useState('');const draftQueue=useRef<Promise<void>>(Promise.resolve());const renderQueue=useRef(new SerialRenderQueue());const renderCache=useRef<{key:string;result:Pair}>();const currentKey=useMemo(()=>cv?renderKey(cv,editable):undefined,[cv,editable]);const europassKey=useMemo(()=>cv?renderKey(cv,false):undefined,[cv]);const euroSelected=variant==='europass';const euroFresh=!!europass&&europass.key===europassKey;const hasName=!!cv?.personal.fullName.trim();const fresh=!!pair&&hasName&&pairKey===currentKey&&!rendering;const busyRef=useRef(false);const scheduled=useBackupSchedule(native(),()=>busyRef.current,()=>setBackupRefresh(n=>n+1));const failedSave=useRef<CvDocument>();const refresh=async()=>{const [r,d,i,p]=await Promise.all([listCvs(),listDrafts(),listExportIssues(),getProfile()]);setRows(r);setDrafts(d);setIssues(i);updateProfile(p);};useEffect(()=>{refresh().catch(e=>setError(message(e)));},[]);function select(doc:CvDocument,base:CvDocument|undefined=doc.revision?doc:undefined){renderCache.current=undefined;setRecovery(undefined);setVersionSource(undefined);setCv(doc);current.current=doc;setSaved(base);setDraftError('');setPast([]);setFuture([]);setHistory(undefined);setPair(undefined);setPairKey(undefined);setEuropass(undefined);setEuropassError('');setVariant('visual');setRendering(false);setPdfError('');setViewerError('');setMobilePane('editor');setPdfOptions(false);setError('');setNotice('');}
+function App(){const {t,lang,setLang}=useUi();const [versionSource,setVersionSource]=useState<CvDocument>();const [rows,setRows]=useState<Row[]>([]);const [profile,updateProfile]=useState<CvDocument>();const [recovery,setRecovery]=useState<Recovery>();const [backupRefresh,setBackupRefresh]=useState(0);const [cv,setCv]=useState<CvDocument>();const [saved,setSaved]=useState<CvDocument>();const [past,setPast]=useState<CvDocument[]>([]);const [future,setFuture]=useState<CvDocument[]>([]);const [pair,setPair]=useState<Pair>();const [pairKey,setPairKey]=useState<string>();const [partial,setPartial]=useState<{key:string;results:Partial<Record<'visual'|'ats',Rendered>>}>();const [formatErrors,setFormatErrors]=useState<Partial<Record<'visual'|'ats',string>>>({});const [variant,setVariant]=useState<PdfFormat>('visual');const [europass,setEuropass]=useState<{key:string;result:Rendered}>();const [europassError,setEuropassError]=useState('');const [editable,setEditable]=useState(true);const [mobilePane,setMobilePane]=useState<'editor'|'preview'>('editor');const [pdfOptions,setPdfOptions]=useState(false);const [rendering,setRendering]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [pdfError,setPdfError]=useState('');const [viewerError,setViewerError]=useState('');const [notice,setNotice]=useState('');const [history,setHistory]=useState<Revision[]>();const [revisionKeep,setRevisionKeep]=useState(30);const current=useRef(cv);current.current=cv;const dirty=!!cv&&!sameContent(cv,saved);const dirtyRef=useRef(dirty);dirtyRef.current=dirty;const closing=useRef(false);const [drafts,setDrafts]=useState<CvDocument[]>([]);const [issues,setIssues]=useState<ExportIssue[]>([]);const [auto,setAuto]=useState(()=>localStorage.getItem('cvstudio.autosave')!=='off');const [draftError,setDraftError]=useState('');const draftQueue=useRef<Promise<void>>(Promise.resolve());const renderQueue=useRef(new SerialRenderQueue());const renderCache=useRef<{key:string;result:Pair}>();const currentKey=useMemo(()=>cv?renderKey(cv,editable):undefined,[cv,editable]);const europassKey=useMemo(()=>cv?renderKey(cv,false):undefined,[cv]);const euroSelected=variant==='europass';const euroFresh=!!europass&&europass.key===europassKey;const hasName=!!cv?.personal.fullName.trim();const fresh=!!pair&&hasName&&pairKey===currentKey&&!rendering;const busyRef=useRef(false);const scheduled=useBackupSchedule(native(),()=>busyRef.current,()=>setBackupRefresh(n=>n+1));const failedSave=useRef<CvDocument>();const refresh=async()=>{const [r,d,i,p]=await Promise.all([listCvs(),listDrafts(),listExportIssues(),getProfile()]);setRows(r);setDrafts(d);setIssues(i);updateProfile(p);};useEffect(()=>{refresh().catch(e=>setError(message(e)));},[]);function select(doc:CvDocument,base:CvDocument|undefined=doc.revision?doc:undefined){renderCache.current=undefined;setRecovery(undefined);setVersionSource(undefined);setCv(doc);current.current=doc;setSaved(base);setDraftError('');setPast([]);setFuture([]);setHistory(undefined);setPair(undefined);setPairKey(undefined);setPartial(undefined);setFormatErrors({});setEuropass(undefined);setEuropassError('');setVariant('visual');setRendering(false);setPdfError('');setViewerError('');setMobilePane('editor');setPdfOptions(false);setError('');setNotice('');}
  function edit(next:CvDocument){if(!cv||busyRef.current)return;failedSave.current=undefined;setPast(p=>[...p.slice(-49),cv]);setFuture([]);current.current=next;setCv(next);setNotice('');}
  function undo(){if(!cv||!past.length||busyRef.current)return;const next=past[past.length-1];setFuture(f=>[cv,...f]);setPast(p=>p.slice(0,-1));const doc={...next,revision:cv.revision,updatedAt:cv.updatedAt};current.current=doc;setCv(doc);}
  function redo(){if(!cv||!future.length||busyRef.current)return;setPast(p=>[...p,cv]);const doc={...future[0],revision:cv.revision,updatedAt:cv.updatedAt};current.current=doc;setCv(doc);setFuture(f=>f.slice(1));}
@@ -40,7 +40,7 @@ function App(){const {t,lang,setLang}=useUi();const [versionSource,setVersionSou
  useEffect(()=>{if(!auto||!cv||!dirty||busy||failedSave.current===cv)return;const timer=window.setTimeout(()=>{if(document.querySelector('[aria-invalid="true"]'))return;void save();},1800);return()=>clearTimeout(timer);},[auto,cv,dirty,busy]);
  useEffect(()=>{localStorage.setItem('cvstudio.autosave',auto?'on':'off');},[auto]);
  useEffect(()=>{
-  setPdfError('');
+  setPdfError('');setFormatErrors({});
   if(!cv||!hasName){setRendering(false);return;}
   const key=currentKey!;
   if(renderCache.current?.key===key){
@@ -49,7 +49,19 @@ function App(){const {t,lang,setLang}=useUi();const [versionSource,setVersionSou
   let cancelled=false;
   setRendering(true);
   const timer=window.setTimeout(()=>{
-   renderQueue.current.run(()=>renderPair(cv,editable),()=>cancelled).then(result=>{
+   renderQueue.current.run(async()=>{
+    const snapshot=structuredClone(cv),validation=validateForExport(snapshot);
+    if(validation.errors.length)throw new Error(validation.errors.join(' '));
+    const results:Partial<Record<'visual'|'ats',Rendered>>={},errors:Partial<Record<'visual'|'ats',string>>={};
+    for(const format of ['visual','ats'] as const){
+     if(cancelled)return undefined;
+     try{results[format]=await renderVariant(snapshot,format,format==='visual'&&editable);}
+     catch(error){errors[format]=message(error);}
+     if(!cancelled){setPartial({key,results:{...results}});setFormatErrors({...errors});setViewerError('');}
+    }
+    if(!results.visual||!results.ats)return undefined;
+    return {visual:results.visual,ats:results.ats,warnings:validation.warnings};
+   },()=>cancelled).then(result=>{
     if(cancelled||!result)return;
     renderCache.current={key,result};
     setPair(result);setPairKey(key);setViewerError('');
@@ -118,9 +130,10 @@ function App(){const {t,lang,setLang}=useUi();const [versionSource,setVersionSou
  async function saveProfile(){const snapshot=current.current;if(!snapshot)return;if(!confirm('¿Guardar una copia independiente de todo este CV como perfil base? Incluye datos ocultos y foto privada. No modifica otros CV.'))return;await run(async()=>{const p=profileFromCv(snapshot);await setProfile(p);updateProfile(p);setNotice('Perfil profesional base actualizado.');});}
  async function exportProject(){const snapshot=current.current;if(!snapshot)return;await run(async()=>{if(!confirm('El proyecto .cv incluye información privada, incluso secciones ocultas y fotografía. ¿Exportarlo?'))return;const bytes=encodeProject(snapshot);const name=`${snapshot.displayName.replace(/[^\p{L}\p{N}_ -]/gu,'_').slice(0,70)||'CV'}.cv`;if(native()){if(!await invoke<boolean>('write_project',{name,bytes:Array.from(bytes)}))return;setNotice('Proyecto privado guardado.');}else downloadBytes(bytes,name,'application/json');});}
 
- const result=variant==='europass'?europass?.result:pair?.[variant];
- const resultFresh=euroSelected?euroFresh:fresh;
- const resultError=euroSelected?europassError:pdfError;
+ const selectedPartial=variant!=='europass'&&partial?.key===currentKey?partial?.results[variant]:undefined;
+ const resultError=variant==='europass'?europassError:pdfError||formatErrors[variant]||'';
+ const result=variant==='europass'?(resultError&&!euroFresh?undefined:europass?.result):selectedPartial??(resultError?undefined:pair?.[variant]);
+ const resultFresh=euroSelected?euroFresh:!!selectedPartial||fresh;
  const warnings=resultFresh?[...new Set([...(euroSelected?[]:pair?.warnings??[]),...(result?.warnings??[])])]:[];
  return <div className={cv?'appShell editing':'appShell'}>
  <header className="topbar">
@@ -134,6 +147,7 @@ function App(){const {t,lang,setLang}=useUi();const [versionSource,setVersionSou
     {label:t('Operación'),text:error,level:'error',dismiss:()=>setError('')},
     {label:t('Borrador'),text:draftError,level:'error'},
     {label:t('Generación del PDF'),text:resultError,level:'error'},
+    ...(['visual','ats'] as const).filter(format=>format!==variant&&formatErrors[format]).map(format=>({label:'PDF '+format.toUpperCase(),text:formatErrors[format]!,level:'error' as const})),
     {label:t('Vista previa'),text:viewerError,level:'error'},
     ...warnings.map(text=>({label:t('PDF'),text,level:'warning' as const})),
     {label:t('Operación'),text:notice,level:'info',dismiss:()=>setNotice('')},

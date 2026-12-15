@@ -225,6 +225,72 @@ class McpStdioTests(unittest.TestCase):
         self.assertEqual(direct["personal"]["fullName"], "Fresh Name")
         self.assertEqual(direct["summary"], "First summary")
         self.assertEqual([s["kind"] for s in direct["sections"]], ["experience", "education", "project"])
+        experience = direct["sections"][0]
+        education = direct["sections"][1]
+        def run_direct(*messages):
+            run = self.run_server([request("initialize", {"protocolVersion": "2025-11-25"}, request_id=0), *messages],
+                                  direct_link, "--mcp-edit")
+            self.assertEqual((run.returncode, run.stderr), (0, b""))
+            return {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+
+        result = run_direct(call("cv_create", {"revision": 2,
+            "personal": {"nameParts": {"given": "Fresh", "family": "Name"}, "email": "private-marker@example.test"},
+            "fillEntries": [{"entryId": education["entries"][0]["id"], "kind": "education",
+                "fields": {"dates": {"start": {"year": 2022, "month": 9}, "current": False},
+                           "grade": "9.5", "eqfLevel": "5"}}],
+            "sections": [{"kind": "certification", "entries": [
+                {"fields": {"title": "Certificate", "credentialId": "CREDENTIAL-42", "url": "https://example.test/credential/42"}},
+                {"fields": {"title": "ATS only", "url": "https://example.test/credential?token=DO_NOT_RETURN"},
+                    "visibility": {"enabled": True, "visual": False}},
+                {"fields": {"title": "Hidden marker"}, "visibility": {"enabled": False}}
+            ]}]}, request_id=1))
+        created = unpack(result[1])
+        self.assertEqual(created["revision"], 3)
+        self.assertEqual(created["entriesCreated"][0]["outputs"], {"visual": True, "europass": True, "ats": True})
+        self.assertEqual(created["entriesCreated"][1]["outputs"], {"visual": False, "europass": False, "ats": True})
+        self.assertEqual(created["entriesCreated"][2]["outputs"], {"visual": False, "europass": False, "ats": False})
+        cert = created["sectionsCreated"][0]["sectionId"]
+        cert_entry, token_entry, hidden_entry = [e["entryId"] for e in created["entriesCreated"]]
+        field = lambda entry, field, request_id, **kwargs: call("cv_inspect", {
+            "sectionId": cert, "entryId": entry, "field": field, "revision": 3, **kwargs}, request_id=request_id)
+        inspected = run_direct(
+            call("cv_inspect", request_id=1),
+            call("cv_inspect", {"sectionId": cert, "limit": 1, "revision": 3}, request_id=2),
+            call("cv_inspect", {"sectionId": cert, "entryId": cert_entry}, request_id=3),
+            field(cert_entry, "credentialId", 4), field(cert_entry, "url", 5),
+            field(token_entry, "url", 6), field(hidden_entry, "title", 7),
+            field(cert_entry, "credentialId", 8, limit=4), field(cert_entry, "credentialId", 9, offset=4),
+            call("cv_read", {"section": 5}, request_id=10),
+            call("cv_inspect", {"revision": 2}, request_id=11),
+        )
+        self.assertEqual(unpack(inspected[1])["personalFields"]["email"], "filled")
+        self.assertEqual(unpack(inspected[1])["personalFields"]["nameParts"], "filled")
+        self.assertNotIn("private-marker@example.test", str(inspected))
+        self.assertEqual(unpack(inspected[2])["next"], 1)
+        self.assertEqual(unpack(inspected[3])["fields"]["credentialId"], "filled")
+        self.assertEqual(unpack(inspected[3])["fields"]["description"], "empty")
+        self.assertEqual(unpack(inspected[4])["value"], "CREDENTIAL-42")
+        self.assertEqual(unpack(inspected[5])["value"], "https://example.test/credential/42")
+        self.assertEqual(unpack(inspected[6])["state"], "redacted")
+        self.assertNotIn("DO_NOT_RETURN", str(inspected))
+        self.assertTrue(inspected[7]["result"]["isError"])
+        self.assertNotIn("Hidden marker", str(inspected))
+        self.assertEqual(json.loads(unpack(inspected[8])["jsonFragment"] + unpack(inspected[9])["jsonFragment"]), "CREDENTIAL-42")
+        self.assertIn("credentialId: CREDENTIAL-42", unpack(inspected[10])["text"])
+        self.assertTrue(inspected[11]["result"]["isError"])
+        for args in (
+            {"fillEntries": [{"entryId": education["entries"][0]["id"], "kind": "education",
+                "fields": {"dates": {"start": {"year": 2021}, "current": False}}}]},
+            {"sections": [{"kind": "project", "entries": [{"fields": {"title": " ", "description": ""}}]}]},
+            {"sections": [{"kind": "project", "entries": [{"fields": {"title": "Bad URL", "url": "not-a-url"}}]}]},
+        ):
+            rejected = run_direct(call("cv_create", {"revision": 3, **args}))
+            self.assertTrue(rejected[1]["result"]["isError"])
+        direct = json.loads(db.execute("SELECT body FROM documents WHERE id=?", (direct_id,)).fetchone()[0])
+        self.assertEqual(direct["revision"], 3)
+        self.assertEqual(direct["personal"]["fullName"], "Fresh Name")
+        self.assertEqual(direct["sections"][1]["entries"][0]["fields"]["dates"]["start"], {"year": 2022, "month": 9})
+
 
     def test_edit_saves_only_authorized_text_and_protects_revisions(self):
         root = Path(self.directory.name)
@@ -301,8 +367,9 @@ class McpStdioTests(unittest.TestCase):
             update(2, ("email", "changed@example.test"), request_id=8),
             update(2, ("summary", "Resumen adaptado"), request_id=9),
         )
-        self.assertEqual([tool["name"] for tool in results[1]["tools"]], ["cv_index", "cv_read", "cv_create", "cv_update"])
-        self.assertFalse(results[1]["tools"][2]["annotations"]["readOnlyHint"])
+        self.assertEqual([tool["name"] for tool in results[1]["tools"]], ["cv_index", "cv_read", "cv_inspect", "cv_create", "cv_update"])
+        self.assertTrue(results[1]["tools"][2]["annotations"]["readOnlyHint"])
+        self.assertFalse(results[1]["tools"][3]["annotations"]["readOnlyHint"])
         payloads = {i: json.loads(results[i]["content"][0]["text"]) for i in (2, 3, 4, 5, 9)}
         self.assertEqual(payloads[2]["revision"], 1)
         self.assertIn(achievements, payloads[4]["text"])

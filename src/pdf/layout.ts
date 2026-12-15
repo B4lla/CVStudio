@@ -60,7 +60,7 @@ function layoutLinear(p:Projected,measure:Measure,tight=false):CvLayout{
  const ensure=(height:number)=>{if(y+height>limit&&content())nextPage();};
  const lineHeight=(size:number)=>size*(visual?(p.density==='compact'?1.36:1.40):tight?1.40:Math.max(1.40,t.leading));
  type Opt={size?:number;weight?:Weight;color?:string;role?:Role;url?:string;x?:number;width?:number;gap?:number;prefix?:string};
- const lines=(text:string,o:Opt={})=>wrapText((o.prefix??'')+text,(o.width??width)-(o.prefix?measure(o.prefix,o.weight??'regular',o.size??t.body):0),o.size??t.body,o.weight??'regular',measure);
+ const lines=(text:string,o:Opt={})=>wrapText((o.prefix??'')+text,(o.width??width)-(o.prefix?measure(o.prefix,o.weight??'regular',o.size??t.body):0),o.size??t.body,o.weight??'regular',measure,undefined,true);
  const height=(text:string,o:Opt={})=>text.trim()?lines(text,o).reduce((a,l)=>a+lineHeight(l.size),0)+(o.gap??0):0;
  const put=(text:string,o:Opt={})=>{
   if(!text.trim())return;const ls=lines(text,o),gid=++group;let i=0;
@@ -78,7 +78,7 @@ function layoutLinear(p:Projected,measure:Measure,tight=false):CvLayout{
  // This is a single header row, not a second content column. Long links wrap normally.
  const contactSize=10,contactGap=15;let rowX=t.margin,rowUsed=false;
  const flushContact=()=>{if(rowUsed)y+=lineHeight(contactSize)+2;rowX=t.margin;rowUsed=false;};
- for(const l of p.contact){const value=`${l.label?l.label+': ':''}${l.text}`,ls=wrapText(value,headerWidth,contactSize,'regular',measure);
+ for(const l of p.contact){const value=`${l.label?l.label+': ':''}${l.text}`,ls=wrapText(value,headerWidth,contactSize,'regular',measure,undefined,true);
   if(ls.length!==1||ls[0].size!==contactSize){flushContact();put(value,{size:contactSize,width:headerWidth,gap:1});continue;}
   const line=ls[0];if(rowUsed&&rowX+line.width>t.margin+headerWidth)flushContact();if(!rowUsed)ensure(lineHeight(contactSize));
   page().items.push({type:'text',text:line.text,x:rowX,y:y+contactSize*1.08,width:line.width,size:contactSize,weight:'regular',color:'#36454F',role:'P',group:++group});
@@ -104,5 +104,5 @@ export function layoutMatchesProjection(p:Projected,layout:CvLayout,design?:'eur
  const canonical=layout.sidebar?(value:string)=>normalize(value).replace(/\s/gu,''):normalize;
  const actual=[...groups.entries()].sort(([a],[b])=>a-b).map(([,parts])=>canonical(parts.join(' ')));
  const expected=expectedRenderedContent(p,design).map(canonical);
- return JSON.stringify(actual)===JSON.stringify(expected);
+ return actual.length===expected.length&&actual.every((value,i)=>value===expected[i]||(/\S{40,}/u.test(expected[i])&&value.replace(/\s/gu,'')===expected[i].replace(/\s/gu,'')));
 }
