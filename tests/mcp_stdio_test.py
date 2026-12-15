@@ -100,6 +100,103 @@ class McpStdioTests(unittest.TestCase):
         self.assertEqual(results[5]["error"]["code"], -32602)
         self.assertNotEqual(self.run_server([], self.path.with_suffix(".cv")).returncode, 0)
 
+    def test_create_from_blank_cv_and_reuse_live_link(self):
+        root = Path(self.directory.name)
+        db = sqlite3.connect(root / "cvstudio.sqlite3")
+        self.addCleanup(db.close)
+        db.execute("PRAGMA foreign_keys=ON")
+        for migration in sorted((TAURI / "migrations").glob("*.sql")):
+            db.executescript(migration.read_text(encoding="utf-8"))
+        document_id, grant, token = str(uuid.uuid4()), uuid.uuid4(), uuid.uuid4()
+        date = "2026-12-15T00:00:00.000Z"
+        blank = {
+            "id": document_id, "schemaVersion": 1, "revision": 1,
+            "displayName": "Nuevo CV", "locale": "es-ES",
+            "createdAt": date, "updatedAt": date,
+            "personal": {**dict.fromkeys(("fullName", "headline", "email", "phone",
+                "city", "country", "address", "nationality", "workPermit"), ""), "links": []},
+            "summary": "", "sections": [],
+            "templates": {"visual": "europass-style-v1", "ats": "ats-v1"},
+            "settings": {"visualDensity": "normal", "manualBreaks": []},
+            "tags": [], "favorite": False, "archived": False,
+        }
+        with db:
+            row = (document_id, 1, json.dumps(blank), date)
+            db.execute("INSERT INTO documents VALUES (?,?,?,?,0)", row)
+            db.execute("INSERT INTO revisions VALUES (?,?,?,?)", row)
+            db.execute("INSERT INTO mcp_edit_grants VALUES (?,?,?)",
+                (document_id, str(grant), hashlib.sha256(token.bytes).hexdigest()))
+        link = root / "mcp" / f"{grant}.cvlink"
+        link.parent.mkdir()
+        link.write_text(str(token), encoding="utf-8")
+        original_link = link.read_bytes()
+
+        def run_live(*messages):
+            run = self.run_server([
+                request("initialize", {"protocolVersion": "2025-11-25"}, request_id=0),
+                *messages
+            ], link, "--mcp-edit")
+            self.assertEqual((run.returncode, run.stderr), (0, b""))
+            return {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+
+        kinds = {
+            "experience": {"position": "Developer", "company": "Example", "dates": {"start": {"year": 2024, "month": 2}, "current": True}},
+            "internship": {"position": "Intern", "company": "Example"},
+            "education": {"qualification": "DAW", "institution": "Centro", "dates": {"start": {"year": 2022}, "end": {"year": 2024}, "current": False}},
+            "certification": {"title": "Certificate"}, "course": {"title": "Course"},
+            "technicalSkill": {"title": "Python", "technologies": ["SQL"]},
+            "softSkill": {"title": "Teamwork"}, "language": {"title": "English", "level": "B2"},
+            "project": {"title": "Project", "technologies": ["Rust"]},
+            "award": {"title": "Award"}, "volunteer": {"organization": "Group"},
+            "publication": {"title": "Article"}, "event": {"title": "Conference"},
+            "affiliation": {"organization": "Association"}, "reference": {"title": "Reference"},
+            "additional": {"title": "Additional"}, "custom": {"title": "Custom", "bullets": ["Item"]},
+        }
+        first = run_live(
+            request("tools/list", request_id=1), call("cv_index", request_id=2),
+            call("cv_read", {"section": 1}, request_id=3),
+            call("cv_update", {"revision": 1, "changes": [{"target": "summary", "value": "Initial summary"}]}, request_id=4),
+            call("cv_create", {"revision": 2, "personal": {"fullName": "Test Name", "headline": "Developer", "email": "test@example.test"},
+                "sections": [{"kind": kind, "entries": [{"fields": fields}]} for kind, fields in kinds.items()]}, request_id=5),
+            call("cv_index", request_id=6),
+            call("cv_create", {"revision": 2, "tags": ["stale"]}, request_id=7),
+        )
+        self.assertIn("cv_create", [tool["name"] for tool in first[1]["result"]["tools"]])
+        initial = unpack(first[2])
+        self.assertEqual(initial["revision"], 1)
+        self.assertTrue(initial["creationAvailable"])
+        self.assertFalse(initial["hasProfessionalSections"])
+        self.assertEqual(initial["sections"], [{"id": 1, "title": "profile"}])
+        self.assertEqual(unpack(first[4]), {"revision": 2, "updated": 1})
+        created = unpack(first[5])
+        self.assertEqual(created["revision"], 3)
+        self.assertEqual(len(created["sectionsCreated"]), 17)
+        self.assertEqual(len(created["entriesCreated"]), 17)
+        self.assertEqual(unpack(first[6])["revision"], 3)
+        self.assertIn("REVISION_CONFLICT", first[7]["result"]["content"][0]["text"])
+        self.assertEqual(link.read_bytes(), original_link)
+        project = next(x for x in created["sectionsCreated"] if x["kind"] == "project")
+        second = run_live(call("cv_index", request_id=1), call("cv_create", {
+            "revision": 3, "sections": [{"kind": "project", "sectionId": project["sectionId"],
+                "entries": [{"fields": {"title": "Second project"}}]}]}, request_id=2))
+        self.assertEqual(unpack(second[1])["revision"], 3)
+        self.assertEqual(unpack(second[2])["revision"], 4)
+        self.assertEqual(link.read_bytes(), original_link)
+        revision, raw = db.execute("SELECT revision,body FROM documents WHERE id=?", (document_id,)).fetchone()
+        saved = json.loads(raw)
+        self.assertEqual(revision, 4)
+        self.assertEqual(saved["personal"]["fullName"], "Test Name")
+        self.assertEqual(saved["summary"], "Initial summary")
+        self.assertEqual(len(saved["sections"]), 17)
+        self.assertEqual(sum(len(section["entries"]) for section in saved["sections"]), 18)
+        self.assertEqual(db.execute("SELECT revision FROM revisions WHERE document_id=? ORDER BY revision",
+            (document_id,)).fetchall(), [(1,), (2,), (3,), (4,)])
+        with db:
+            db.execute("DELETE FROM mcp_edit_grants WHERE document_id=?", (document_id,))
+        rejected = run_live(call("cv_create", {"revision": 4, "tags": ["revoked"]}))
+        self.assertTrue(rejected[1]["result"]["isError"])
+        self.assertEqual(db.execute("SELECT revision,body FROM documents WHERE id=?", (document_id,)).fetchone(), (revision, raw))
+
     def test_edit_saves_only_authorized_text_and_protects_revisions(self):
         root = Path(self.directory.name)
         database = sqlite3.connect(root / "cvstudio.sqlite3")
