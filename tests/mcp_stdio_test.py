@@ -197,6 +197,35 @@ class McpStdioTests(unittest.TestCase):
         self.assertTrue(rejected[1]["result"]["isError"])
         self.assertEqual(db.execute("SELECT revision,body FROM documents WHERE id=?", (document_id,)).fetchone(), (revision, raw))
 
+        # Also exercise cv_create as the very first write on a completely empty CV.
+        direct_id, direct_grant, direct_token = str(uuid.uuid4()), uuid.uuid4(), uuid.uuid4()
+        fresh = dict(blank, id=direct_id)
+        with db:
+            row = (direct_id, 1, json.dumps(fresh), date)
+            db.execute("INSERT INTO documents VALUES (?,?,?,?,0)", row)
+            db.execute("INSERT INTO revisions VALUES (?,?,?,?)", row)
+            db.execute("INSERT INTO mcp_edit_grants VALUES (?,?,?)",
+                (direct_id, str(direct_grant), hashlib.sha256(direct_token.bytes).hexdigest()))
+        direct_link = root / "mcp" / f"{direct_grant}.cvlink"
+        direct_link.write_text(str(direct_token), encoding="utf-8")
+        run = self.run_server([
+            request("initialize", {"protocolVersion": "2025-11-25"}, request_id=0),
+            call("cv_create", {"revision": 1, "personal": {"fullName": "Fresh Name"},
+                "summary": "First summary", "sections": [
+                    {"kind": "experience", "entries": [{"fields": kinds["experience"]}]},
+                    {"kind": "education", "entries": [{"fields": kinds["education"]}]},
+                    {"kind": "project", "entries": [{"fields": kinds["project"]}]},
+                ]}, request_id=1),
+        ], direct_link, "--mcp-edit")
+        self.assertEqual((run.returncode, run.stderr), (0, b""))
+        results = {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+        self.assertEqual(results[0]["result"]["serverInfo"]["version"], "0.13.0")
+        self.assertEqual(unpack(results[1])["revision"], 2)
+        direct = json.loads(db.execute("SELECT body FROM documents WHERE id=?", (direct_id,)).fetchone()[0])
+        self.assertEqual(direct["personal"]["fullName"], "Fresh Name")
+        self.assertEqual(direct["summary"], "First summary")
+        self.assertEqual([s["kind"] for s in direct["sections"]], ["experience", "education", "project"])
+
     def test_edit_saves_only_authorized_text_and_protects_revisions(self):
         root = Path(self.directory.name)
         database = sqlite3.connect(root / "cvstudio.sqlite3")
