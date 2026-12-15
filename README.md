@@ -125,3 +125,6 @@ Si el servidor devuelve `REVISION_CONFLICT`, consulta `cv_index` y vuelve a inte
 
 #### CV vacío y conexiones existentes
 Guarda el nuevo CV (revisión 1) y habilita la edición directa. El `.cvlink` es un token de autorización, no un bloqueo ni una instantánea del documento: puede reutilizarse durante todas sus revisiones. `cv_index` siempre consulta SQLite; si devuelve solo `profile`, crea las secciones con `cv_create`. Si `tools/list` no incluye `cv_create`, el cliente usa el servidor antiguo o una conexión de solo lectura. Cierra/reinicia Codex, abre la aplicación actualizada para migrar SQLite y copia de nuevo su configuración de edición. No borres SQLite ni el historial para corregir una revisión obsoleta.
+
+#### Distribución y comprobación de contenido
+La plantilla visual coloca certificaciones, cursos, habilidades e idiomas en la columna izquierda; experiencia, educación, proyectos y otras secciones en el cuerpo principal. Europass conserva la distribución de su plantilla independiente y ATS mantiene un único flujo textual. Las vistas previas visual y ATS se actualizan de forma independiente, pero la exportación conjunta exige que ambas sean válidas. Las pruebas cubren las 17 categorías, el contenido extraído y credenciales con URLs largas.

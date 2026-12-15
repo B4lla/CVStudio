@@ -41,7 +41,7 @@ export async function renderVariant(cv:CvDocument,format:PdfFormat,editable=true
  let photoJpeg:Uint8Array|undefined;let exportCv=cv;
  if(p.photo){const bitmap=await sourceBitmap(p.photo);try{const jpeg=renderPhoto(bitmap,defaultAdjustments);photoJpeg=Uint8Array.from(atob(jpeg.split(',',2)[1]),c=>c.charCodeAt(0));if(cv.photo)exportCv={...cv,photo:{...cv.photo,dataUrl:jpeg}};}finally{bitmap.close();}}
  if(variant==='visual'&&editable&&!design){
-  const envelope={format:'cvstudio',schemaVersion:1,appVersion:'0.12.0',scope:'exported-visible-data',document:exportedVisibleDocument(exportCv)};
+  const envelope={format:'cvstudio',schemaVersion:1,appVersion:'0.13.0',scope:'exported-visible-data',document:exportedVisibleDocument(exportCv)};
   const data=new TextEncoder().encode(JSON.stringify(envelope));if(data.length>10*1024*1024)throw new Error('El adjunto editable supera el límite');
   attachments.push({name:'cvstudio-data.json',data,mime:'application/json',description:'Datos visibles editables de CV Studio'});
  }

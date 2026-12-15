@@ -32,7 +32,7 @@ export function Preview({result,updating,failed,needsName,onError}:Props){
  },[pages]);
 
  useEffect(()=>{
-  if(!result)return;
+  if(!result){setLoaded(undefined);setPainted(undefined);surface.current?.replaceChildren();return;}
   const task=loadPdf(result.bytes);
   let active=true;
   void task.promise.then(doc=>{

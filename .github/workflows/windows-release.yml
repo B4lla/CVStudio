@@ -57,6 +57,9 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 
+      - name: Test CV projections and all layouts
+        run: npm run test:core
+
       - name: Build Tauri NSIS installer
         run: npm run build:windows -- --target x86_64-pc-windows-msvc
 

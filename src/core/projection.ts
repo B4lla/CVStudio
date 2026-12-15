@@ -71,7 +71,7 @@ export function exportedVisibleDocument(cv:CvDocument):CvDocument {const copy=st
 export function sectionBreaks(p:Projected,section:Projected['sections'][number]){const breaks=new Set(p.variant==='visual'?p.manualBreaks:[]);return {beforeSection:breaks.has(section.id)||!!section.blocks[0]&&breaks.has(section.blocks[0].id),beforeEntries:new Set(section.blocks.slice(1).filter(b=>breaks.has(b.id)).map(b=>b.id))};}
 
 /** Independent expected content for validating the measured layout, excluding page artifacts. */
-export const isSidebarSection=(section:Projected['sections'][number])=>section.kind==='technicalSkill'||section.kind==='softSkill'||section.kind==='language';
+export const isSidebarSection=(section:Projected['sections'][number])=>section.kind==='technicalSkill'||section.kind==='softSkill'||section.kind==='language'||section.kind==='certification'||section.kind==='course';
 export const contactHeading=(p:Projected)=>p.locale==='es-ES'?'Contacto':'Contact';
 export function expectedRenderedContent(p:Projected,design?:'europass'):string[]{
  const contact=p.contact.map(l=>`${l.label?l.label+': ':''}${l.text}`);

@@ -70,7 +70,7 @@ function layoutFlow(p:Projected,measure:Measure,tight=false,design?:'europass',c
  function ensure(height:number){if(y+height>bottom)nextPage();}
  const hanging=(style:Style)=>style.bullet?measure('• ','regular',style.size):0;
  const wrap=(text:string,style:Style,available=width())=>wrapText(
-  (style.bullet&&text.trim()?'• ':'')+text,available-hanging(style),style.size,style.weight??'regular',measure,style.family,!europe
+  (style.bullet&&text.trim()?'• ':'')+text,available-hanging(style),style.size,style.weight??'regular',measure,style.family,true
  );
  function height(text:string,style:Style,maxLines=Infinity){
   if(!text.trim())return 0;

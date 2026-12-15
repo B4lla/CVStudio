@@ -198,3 +198,27 @@ test('visual puts the editorial masthead and its rule inside the right column',(
 test('wrapped ATS bullet has a hanging indent with one logical content group',()=>{
  const cv=fixture();cv.sections[0].entries[0].fields.achievements=['Achievement with multiple words and a substantial description '.repeat(5)];const p=project(cv,'ats'),l=layoutCv(p,measured),items=l.pages.flatMap(pg=>pg.items).filter(i=>i.type==='text');const first=items.find(i=>i.text.startsWith('- Achievement'));assert.ok(first);const group=items.filter(i=>i.group===first.group);assert.ok(group.length>1);assert.ok(group.slice(1).every(i=>Math.abs(i.x-first.x-measured('- ','regular',first.size))<.001));assert.ok(layoutMatchesProjection(p,l));
 });
+
+test('all populated section types render in visual, Europass and ATS, with certification in rail and projects in main',()=>{
+ const cv=newCv('All sections');cv.personal.fullName='Ana Ruiz';
+ const samples={experience:{position:'RoleExample'},internship:{position:'InternExample'},education:{qualification:'DegreeExample'},certification:{title:'CertExample',institution:'IssuerExample',dates:{start:{year:2025},current:false},credentialId:'CredentialExample'},course:{title:'CourseExample'},technicalSkill:{title:'TechnicalExample'},softSkill:{title:'SoftExample'},language:{title:'LanguageExample'},project:{title:'ProjectExample',description:'ProjectDescription',technologies:['ProjectTech']},award:{title:'AwardExample'},volunteer:{organization:'VolunteerExample'},publication:{title:'PublicationExample'},event:{title:'EventExample'},affiliation:{organization:'AssociationExample'},reference:{title:'ReferenceExample',permission:true},additional:{title:'AdditionalExample'},custom:{title:'CustomExample'}};
+ for(const [kind,fields] of Object.entries(samples)){const s=newSection(kind,cv.sections.length);s.visibility.enabled=true;const e=newEntry(kind,0);e.fields=fields;s.entries=[e];cv.sections.push(s);}
+ for(const [variant,design] of [['visual',undefined],['visual','europass'],['ats',undefined]]){
+  const p=project(cv,variant,design),l=layoutCv(p,measured,design),items=l.pages.flatMap(pg=>pg.items).filter(i=>i.type==='text'&&i.role!=='Artifact');
+  assert.equal(p.sections.length,17);
+  for(const fields of Object.values(samples)){const title=fields.title??fields.position??fields.qualification??fields.organization;assert.ok(items.some(i=>i.text===title),title+' missing in '+variant+' '+design);}
+  assert.ok(layoutMatchesProjection(p,l,design));
+  if(variant==='visual'&&!design){const split=l.pages[0].columns.split;assert.ok(items.find(i=>i.text==='CertExample').x<split);assert.ok(items.find(i=>i.text==='ProjectExample').x>split);}
+  if(variant==='ats'){assert.ok(l.pages.every(pg=>!pg.columns));assert.ok(auditText(p,items.map(i=>i.text).join('\n')).passed);}
+ }
+ const xml=buildEuropassXml(cv,'europass').xml;for(const value of ['CertExample','ProjectExample','CredentialExample','ProjectTech'])assert.ok(xml.includes(value));
+});
+test('long credential URLs do not stop any CV layout and retain the complete link text',()=>{
+ const cv=newCv();cv.personal.fullName='Ana Ruiz';const s=newSection('certification',0),e=newEntry('certification',0);
+ const url='https://example.test/credentials/'+ 'abcdef0123456789'.repeat(30);e.fields={title:'CredentialExample',url};s.entries=[e];cv.sections=[s];
+ for(const [variant,design] of [['visual',undefined],['visual','europass'],['ats',undefined]]){
+  const p=project(cv,variant,design),l=layoutCv(p,measured,design),items=l.pages.flatMap(pg=>pg.items).filter(i=>i.type==='text'&&i.role!=='Artifact');
+  assert.ok(layoutMatchesProjection(p,l,design));assert.ok(items.map(i=>i.text).join('').includes(url));
+  if(variant==='ats')assert.ok(auditText(p,items.map(i=>i.text).join('\n')).passed);
+ }
+});
